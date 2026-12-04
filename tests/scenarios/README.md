@@ -566,10 +566,10 @@ GS-111 — **완료** (2026-11-07 스테이블영 결정 1~4 권장안). 샘플:
 
 GS-112 — **완료** (2026-11-07 스테이블영 결정).
 
-### 6-21 Link 셀 (QuroERP 요청, 결정 대기)
+### 6-21 Link 셀 (A-81, QuroERP 요청)
 
 | ID | 시나리오 | 기대 결과 | 계층 | 근거 |
 |---|---|---|---|---|
-| GS-113 | Link 셀 | Given `Type="CellType.Link"`와 `Href` 템플릿(예: `/mm/supplier-invoice/{invoiceNo}`)이 있는 텍스트 열에서 / When 사용자가 셀의 링크를 누르거나 셀에서 Enter를 누르면 / Then 템플릿의 `{필드}`를 행 값(URL 인코딩)으로 채운 주소로 이동한다. 미저장 변경이 있으면 기존 이탈 확인(A-20, `OnLeaving`)을 거친다. 셀은 `<a href>`로 그려 서버 호출 없이 이동하고, Ctrl·가운데 클릭은 새 탭. 편집·붙여넣기 없음(`PasteKeys.ReadOnly`, `aria-readonly`), 복사는 표시 글자. 자리 값이 비었거나 삭제 표시 행이면 링크 없이 글자만. 없는 필드를 가리키는 템플릿은 `ArgumentException` | bUnit · Playwright | QuroERP 요청 (mm.ap-payment.entry), A-20, A-56 |
+| GS-113 | Link 셀 | Given `Type="CellType.Link"`와 `Href` 템플릿(예: `/invoices/{InvoiceNo}`)이 있는 텍스트 열에서 / When 사용자가 셀의 링크를 누르거나 셀에서 Enter를 누르면 / Then 템플릿의 `{필드}`를 행 값(URL 인코딩)으로 채운 주소로 이동한다(Enter는 다음 셀로 가지 않음, 글자 밖 빈 곳 클릭은 포커스만). 미저장 변경이 있으면 기존 이탈 확인(A-20, `OnLeaving`)을 거친다. 셀은 `<a href>`로 그려 서버 호출 없이 이동하고, Ctrl·가운데 클릭은 새 탭. 편집·붙여넣기 없음(`PasteKeys.ReadOnly`, `aria-readonly`), 복사는 표시 글자. 자리 값이 비었거나 삭제 표시 행이면 링크 없이 글자만. 없는 필드를 가리키는 템플릿은 `ArgumentException` | bUnit · Playwright | A-81, QuroERP 요청 (mm.ap-payment.entry), A-20, A-56 |
 
-GS-113 — **결정 대기** (잠정안. 스테이블영 결정 후 Addendum A-81로 확정).
+GS-113 — **완료** (2026-12-04 스테이블영 결정 1~7 권장안, QuroERP 요청). 샘플: `/links`.

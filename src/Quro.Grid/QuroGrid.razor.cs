@@ -427,7 +427,7 @@ public partial class QuroGrid<TItem> where TItem : class
     {
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var col = Column(field);
-        if (col.ReadOnly || col.Type is CellType.Image or CellType.Label || col.Compute is not null || NewRowLocked(rowKey, col) || RowLocked(rowKey))
+        if (col.ReadOnly || col.Type is CellType.Image or CellType.Label or CellType.Link || col.Compute is not null || NewRowLocked(rowKey, col) || RowLocked(rowKey))
             return false;
 
         if (col.Type == CellType.Popup && col.Lookup is not null && !string.IsNullOrEmpty(text))
@@ -585,7 +585,7 @@ public partial class QuroGrid<TItem> where TItem : class
     }
 
     private bool Editable(int rowKey, QuroColumn col) =>
-        !col.ReadOnly && col.Type is not (CellType.Button or CellType.Image or CellType.Label) && col.Compute is null && DataSet.GetState(rowKey) != RowState.Deleted
+        !col.ReadOnly && col.Type is not (CellType.Button or CellType.Image or CellType.Label or CellType.Link) && col.Compute is null && DataSet.GetState(rowKey) != RowState.Deleted
         && !NewRowLocked(rowKey, col) && !RowLocked(rowKey);
 
     /// <summary>The app's <see cref="RowReadOnly"/> function locks this row (GS-099).</summary>
@@ -596,7 +596,7 @@ public partial class QuroGrid<TItem> where TItem : class
 
     /// <summary>aria-readonly of a cell: read-only column, Button, Compute column, edit-new column on a saved row, or locked row.</summary>
     internal bool CellReadOnly(int rowKey, QuroColumn col) =>
-        col.ReadOnly || col.Type is CellType.Button or CellType.Image or CellType.Label || col.Compute is not null || NewRowLocked(rowKey, col) || RowLocked(rowKey);
+        col.ReadOnly || col.Type is CellType.Button or CellType.Image or CellType.Label or CellType.Link || col.Compute is not null || NewRowLocked(rowKey, col) || RowLocked(rowKey);
 
     private void EndEditing()
     {
@@ -614,7 +614,7 @@ public partial class QuroGrid<TItem> where TItem : class
         value = null;
         switch (col.Type)
         {
-            case CellType.Button or CellType.Image or CellType.Label:
+            case CellType.Button or CellType.Image or CellType.Label or CellType.Link:
                 return false;
             case CellType.Mask when col.ParsedMask is { } mask:
                 if (string.IsNullOrEmpty(text))
@@ -1961,6 +1961,7 @@ public partial class QuroGrid<TItem> where TItem : class
     }
 
     /// <summary>
+    /// Link placeholders must be fields of the data set (A-81).
     /// Mask and Image cells take string columns (A-56): Mask stores the typed characters, Image a URL.
     /// An Image column's alt text <see cref="QuroColumn.TextField"/> must be a field of the data set.
     /// </summary>
@@ -1970,6 +1971,9 @@ public partial class QuroGrid<TItem> where TItem : class
             throw new ArgumentException($"QuroColumn '{col.Field}': {col.Type} 셀은 문자열 컬럼에만 씁니다.", nameof(col));
         if (col.Type == CellType.Image && col.TextField is { } alt)
             DataSet.GetColumn(alt);   // ArgumentException for an unknown field
+        foreach (var (name, isField) in col.HrefParts ?? [])
+            if (isField)
+                DataSet.GetColumn(name);   // a Link placeholder must be a field of the data set (A-81)
     }
 
     void IColumnHost.AddGroup(QuroColumnGroup group) => (group.Parent?.Members ?? _definition).Add(group);
@@ -2098,6 +2102,30 @@ public partial class QuroGrid<TItem> where TItem : class
     internal string ImageAlt(int rowKey, QuroColumn col) =>
         col.TextField is { } alt ? DataSet.GetValue(rowKey, alt)?.ToString() ?? "" : "";
 
+    /// <summary>
+    /// Link cell address (A-81): <see cref="QuroColumn.Href"/> with each placeholder replaced by the URL-encoded row
+    /// value. Null (text only) on a deleted row or when a placeholder value is empty.
+    /// </summary>
+    internal string? LinkHref(int rowKey, QuroColumn col)
+    {
+        if (col.HrefParts is not { } parts || DataSet.GetState(rowKey) == RowState.Deleted)
+            return null;
+        var href = new System.Text.StringBuilder();
+        foreach (var (text, isField) in parts)
+        {
+            if (!isField)
+            {
+                href.Append(text);
+                continue;
+            }
+            var value = Convert.ToString(DataSet.GetValue(rowKey, text), CultureInfo.InvariantCulture);
+            if (string.IsNullOrEmpty(value))
+                return null;
+            href.Append(Uri.EscapeDataString(value));
+        }
+        return href.ToString();
+    }
+
     internal bool IsChecked(int rowKey, QuroColumn col) => Equals(DataSet.GetValue(rowKey, col.Field), col.CheckedValue);
 
     /// <summary>복사(Ctrl+C)용 값. 표시 문자열과 다른 셀(Check·Button)만, 그 밖은 null.</summary>
@@ -2120,6 +2148,7 @@ public partial class QuroGrid<TItem> where TItem : class
         CellType.Mask => "mask",
         CellType.Image => "image",
         CellType.Label => "label",
+        CellType.Link => "link",
         _ => null,
     };
 
@@ -2214,12 +2243,12 @@ public partial class QuroGrid<TItem> where TItem : class
         _ => "",
     };
 
-    /// <summary>The column type decides first. A plain Text or Label column follows its field's C# type; a Compute column has no field.</summary>
+    /// <summary>The column type decides first. A plain Text, Label or Link column follows its field's C# type; a Compute column has no field.</summary>
     private ColumnAlign DefaultAlign(QuroColumn col) => col.Type switch
     {
         CellType.Number or CellType.Currency => ColumnAlign.Right,
         CellType.Check or CellType.Combo or CellType.Button or CellType.Image => ColumnAlign.Center,
-        CellType.Text or CellType.Label when col.Compute is null && IsNumeric(DataSet.GetColumn(col.Field).Type) => ColumnAlign.Right,
+        CellType.Text or CellType.Label or CellType.Link when col.Compute is null && IsNumeric(DataSet.GetColumn(col.Field).Type) => ColumnAlign.Right,
         _ => ColumnAlign.Left,
     };
 
@@ -2286,7 +2315,7 @@ public partial class QuroGrid<TItem> where TItem : class
             return ColumnAggregates.Count(values).ToString("N0", EffectiveCulture);
 
         // A Combo, Check or Popup value is a code and a Mask or Image value is text, whatever its C# type
-        if (col.Type is not (CellType.Number or CellType.Currency or CellType.Date or CellType.Text or CellType.Label))
+        if (col.Type is not (CellType.Number or CellType.Currency or CellType.Date or CellType.Text or CellType.Label or CellType.Link))
             return "";
 
         return col.Aggregate switch

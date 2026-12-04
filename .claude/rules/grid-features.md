@@ -8,11 +8,12 @@ paths:
 # QuroGrid 기능 규칙
 
 ## 셀 타입 (P0)
-`Text`, `Number`, `Currency`, `Date`, `Combo`, `Check`, `Popup`, `Button`, `Mask`, `Image`, `Label` (A-56)
+`Text`, `Number`, `Currency`, `Date`, `Combo`, `Check`, `Popup`, `Button`, `Mask`, `Image`, `Label` (A-56), `Link` (A-81)
+- `Link`: 읽기 전용 `<a href>`. `Href` 템플릿의 `{필드}`를 행 값으로 채운다(URL 인코딩). 이동은 서버 호출 없이 브라우저가 하고 이탈 확인(A-20)을 거친다. Enter는 링크를 따라가고 셀 이동 없음.
 - 편집 중인 셀 **하나에만** 에디터를 띄운다.
 - `Currency`의 소수 자릿수는 통화 마스터를 따른다 (로캘과 분리). 통화 정보는 앱이 주입한다.
 - `Popup`: 코드 입력 후 Tab → 1건 일치면 자동 확정, 복수면 팝업, **0건이면 팝업 없음**(2026-10-28, Spec 4.6과 다름). 0건 입력값은 잠정으로 확정하지 않고 편집 유지. F4는 항상 팝업.
-- 기본 정렬 (A-72): 숫자(`Number`·`Currency`·숫자 필드의 `Text`·`Label`) 오른쪽, `Check`·`Combo`·`Button`·`Image` 가운데, 나머지 왼쪽. `QuroColumn.Align`이 덮어쓴다. 헤더는 왼쪽.
+- 기본 정렬 (A-72): 숫자(`Number`·`Currency`·숫자 필드의 `Text`·`Label`·`Link`) 오른쪽, `Check`·`Combo`·`Button`·`Image` 가운데, 나머지 왼쪽. `QuroColumn.Align`이 덮어쓴다. 헤더는 왼쪽.
 - 세로 정렬 (A-77): `QuroColumn.VAlign`. 기본은 위쪽. 셀을 flex로 바꾸지 않고 `align-content`를 쓴다(`...`와 `text-align` 유지). 글자보다 높은 행에서만 보인다.
 - 같은 값 합쳐 보이기 (A-78): `QuroColumn.MergeRepeated`. 표시만 합친다. 글자는 셀에 남기고 CSS로 숨긴다(복사·에디터·스크린 리더가 읽음). 합침 상태는 행의 렌더 키에 있어 이웃 편집 때 바뀐 행만 다시 그린다.
 - 잘린 글자 툴팁 (A-79): JS만(서버 호출 없음). 포인터가 있는 동안만 `title`을 넣는다. 서버가 그린 `title`(`CellMark` 메시지)이 있으면 건드리지 않는다.

@@ -29,6 +29,7 @@
     --qg-tone-muted: var(--quro-tone-muted, var(--qg-check-line));
     --qg-tone-highlight: var(--quro-tone-highlight, color-mix(in srgb, var(--qg-warning-line) 18%, var(--qg-bg)));
     --qg-label: var(--quro-label, #5b6475);   /* Label cell text, same token as QuroLabel */
+    --qg-link: var(--quro-link, var(--qg-active));   /* Link cell text (A-81) */
     --qg-readonly-bg: var(--quro-readonly-bg, color-mix(in srgb, var(--qg-check-line) 14%, var(--qg-bg)));   /* locked row (RowReadOnly) */
     --qg-row-height: var(--quro-row-height, 28px);   /* layout value the grid sets from RowHeight (not a color) */
 }
@@ -469,6 +470,13 @@
     border: 1px solid var(--qg-border);
     border-radius: 3px;
     background: var(--qg-head-bg);
+    cursor: pointer;
+}
+
+.quro-link {
+    /* Link cell (A-81): a real link; the cell keeps its own focus and selection look */
+    color: var(--qg-link);
+    text-decoration: underline;
     cursor: pointer;
 }
 

@@ -1,0 +1,130 @@
+@inherits GridTestContext
+
+@code {
+    // GS-113: Link cell (A-81, QuroERP request) — Type="CellType.Link" with an Href template whose {field}
+    // placeholders are filled from the row (URL-encoded). Drawn as <a href> so navigation needs no server call and
+    // the unsaved-changes check (A-20) applies. Read-only; no link on deleted rows or with an empty placeholder.
+
+    public sealed class Invoice
+    {
+        public string? InvoiceNo { get; set; }
+        public int Year { get; set; }
+        public string? Supplier { get; set; }
+    }
+
+    private PastedArgs? _pasted;
+
+    private static QuroDataSet<Invoice> Invoices()
+    {
+        var ds = new QuroDataSet<Invoice>();
+        ds.Load([new Invoice { InvoiceNo = "INV-001", Year = 2026, Supplier = "Acme" },
+                 new Invoice { InvoiceNo = "A/1 B", Year = 2026 },
+                 new Invoice { InvoiceNo = "", Year = 2026 }]);
+        return ds;
+    }
+
+    private IRenderedComponent<QuroGrid<Invoice>> RenderGrid(QuroDataSet<Invoice> ds, string href = "/invoices/{InvoiceNo}") =>
+        Render<QuroGrid<Invoice>>(@<QuroGrid DataSet="ds" OnPasted="(PastedArgs e) => _pasted = e" DeletedRows="DeletedRowDisplay.Strikethrough">
+                                      <QuroColumn Field="InvoiceNo" HeaderKey="invoice.no" Type="CellType.Link" Href="@href" />
+                                      <QuroColumn Field="Supplier" HeaderKey="invoice.supplier" />
+                                  </QuroGrid>);
+
+    private static AngleSharp.Dom.IElement Cell(IRenderedComponent<QuroGrid<Invoice>> cut, int index) =>
+        cut.FindAll("[role=gridcell][data-field=InvoiceNo]")[index];
+
+    /// <summary>GS-113: the cell is an a.quro-link with the filled template and the shown text; read-only, out of the Tab order</summary>
+    [Fact]
+    public void GS_113_ShowsLink_WithFilledTemplate()
+    {
+        var cut = RenderGrid(Invoices());
+
+        var link = Cell(cut, 0).QuerySelector("a.quro-link");
+        Assert.NotNull(link);
+        Assert.Equal("/invoices/INV-001", link.GetAttribute("href"));
+        Assert.Equal("INV-001", link.TextContent.Trim());
+        Assert.Equal("-1", link.GetAttribute("tabindex"));
+        Assert.Equal("false", link.GetAttribute("draggable"));   // a drag selects a range, not the link
+        Assert.Equal("link", Cell(cut, 0).GetAttribute("data-type"));
+        Assert.Equal("true", Cell(cut, 0).GetAttribute("aria-readonly"));
+        Assert.Null(Cell(cut, 0).GetAttribute("data-copy"));   // Ctrl+C copies the shown text
+    }
+
+    /// <summary>GS-113: placeholder values are URL-encoded; several placeholders and any field of the row</summary>
+    [Fact]
+    public void GS_113_EncodesValues_SeveralPlaceholders()
+    {
+        var cut = RenderGrid(Invoices(), "/inv/{Year}/{InvoiceNo}?s={Supplier}");
+
+        Assert.Equal("/inv/2026/INV-001?s=Acme", Cell(cut, 0).QuerySelector("a")!.GetAttribute("href"));
+        Assert.Null(Cell(cut, 1).QuerySelector("a"));   // Supplier is empty: text only
+        Assert.Equal("A/1 B", Cell(cut, 1).TextContent.Trim());
+
+        var encoded = RenderGrid(Invoices());
+        Assert.Equal("/invoices/A%2F1%20B", Cell(encoded, 1).QuerySelector("a")!.GetAttribute("href"));
+    }
+
+    /// <summary>GS-113: no link for an empty placeholder or a deleted row; a new row gets one once its values are filled</summary>
+    [Fact]
+    public async Task GS_113_EmptyValueOrDeletedRow_NoLink()
+    {
+        var ds = Invoices();
+        var cut = RenderGrid(ds);
+
+        Assert.Null(Cell(cut, 2).QuerySelector("a"));
+
+        await cut.InvokeAsync(() => ds.DeleteRow(ds.RowKeys[0]));
+        cut.Render();
+        Assert.Null(cut.Find("[role=row][data-row='" + ds.RowKeys[0] + "'] [data-field=InvoiceNo]").QuerySelector("a"));
+
+        var added = await cut.InvokeAsync(() => ds.AddRow(new Invoice { InvoiceNo = "NEW-9" }));
+        cut.Render();
+        var link = cut.Find("[role=row][data-row='" + added + "'] [data-field=InvoiceNo] a.quro-link");
+        Assert.Equal("/invoices/NEW-9", link.GetAttribute("href"));
+    }
+
+    /// <summary>GS-113: a value change redraws the link</summary>
+    [Fact]
+    public async Task GS_113_ValueChange_UpdatesHref()
+    {
+        var ds = Invoices();
+        var cut = RenderGrid(ds);
+
+        await cut.InvokeAsync(() => ds.SetValue(ds.RowKeys[2], "InvoiceNo", "INV-003"));
+        cut.Render();
+
+        Assert.Equal("/invoices/INV-003", Cell(cut, 2).QuerySelector("a")!.GetAttribute("href"));
+    }
+
+    /// <summary>GS-113: not editable — no editor, commit refused, paste skipped as ReadOnly</summary>
+    [Fact]
+    public async Task GS_113_NotEditable()
+    {
+        var ds = Invoices();
+        var cut = RenderGrid(ds);
+        var row = ds.RowKeys[0];
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.BeginEdit(row, "InvoiceNo")));
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.CommitEdit(row, "InvoiceNo", "X")));
+        await cut.InvokeAsync(() => cut.Instance.Paste(row, "InvoiceNo", [["Y"]]));
+
+        Assert.Equal("INV-001", ds.GetValue(row, "InvoiceNo"));
+        Assert.Equal(PasteKeys.ReadOnly, Assert.Single(_pasted!.Skipped).MessageKey);
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.ClickCell(row, "InvoiceNo")));   // OnCellClick stays Image-only
+    }
+
+    /// <summary>GS-113: Link without Href, Href on another type, an unknown field or an unclosed brace is an ArgumentException</summary>
+    [Fact]
+    public void GS_113_InvalidColumn_Throws()
+    {
+        var ds = Invoices();
+
+        Assert.Throws<ArgumentException>(() => Render<QuroGrid<Invoice>>(
+            @<QuroGrid DataSet="ds"><QuroColumn Field="InvoiceNo" HeaderKey="h" Type="CellType.Link" /></QuroGrid>));
+        Assert.Throws<ArgumentException>(() => Render<QuroGrid<Invoice>>(
+            @<QuroGrid DataSet="ds"><QuroColumn Field="InvoiceNo" HeaderKey="h" Href="/x/{InvoiceNo}" /></QuroGrid>));
+        Assert.Throws<ArgumentException>(() => Render<QuroGrid<Invoice>>(
+            @<QuroGrid DataSet="ds"><QuroColumn Field="InvoiceNo" HeaderKey="h" Type="CellType.Link" Href="/x/{Nope}" /></QuroGrid>));
+        Assert.Throws<ArgumentException>(() => Render<QuroGrid<Invoice>>(
+            @<QuroGrid DataSet="ds"><QuroColumn Field="InvoiceNo" HeaderKey="h" Type="CellType.Link" Href="/x/{InvoiceNo" /></QuroGrid>));
+    }
+}

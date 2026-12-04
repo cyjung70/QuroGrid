@@ -1,0 +1,14 @@
+@page "/links/invoice/{InvoiceNo}"
+
+<PageTitle>@L["sample.links.invoice"]</PageTitle>
+
+@* Target of the Link cell sample (GS-113) *@
+<h1>@L["sample.links.invoice"]</h1>
+<p data-testid="invoice">@InvoiceNo</p>
+<a href="/links">@L["sample.links.title"]</a>
+
+@code {
+    private static readonly Quro.Grid.Sample.Data.SampleLocalizer L = new();
+
+    [Parameter] public string? InvoiceNo { get; set; }
+}

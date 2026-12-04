@@ -75,6 +75,12 @@
                     <img class="quro-image" src="@url" alt="@Grid.ImageAlt(RowKey, col)" />
                 }
             }
+            else if (col.Type == CellType.Link && Grid.LinkHref(RowKey, col) is { } href)
+            {
+                @* a real link (A-81): the browser and Blazor navigate without a server call, and the grid's link
+                   check asks about unsaved changes (A-20). Out of the Tab order; a drag selects cells, not the link *@
+                <a class="quro-link" href="@href" tabindex="-1" draggable="false">@Grid.DisplayText(RowKey, col)</a>
+            }
             else if (col.Type == CellType.Button)
             {
                 <span class="quro-button" role="button">@Grid.Text(col.TextKey ?? "")</span>

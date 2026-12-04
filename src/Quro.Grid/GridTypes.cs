@@ -37,6 +37,12 @@ public enum CellType
     /// only looks different (label color, <c>--quro-label</c>).
     /// </summary>
     Label,
+    /// <summary>
+    /// Text drawn as a link to <see cref="QuroColumn.Href"/> filled from the row (A-81). Read-only like
+    /// <see cref="Label"/>. A click or Enter follows the link without a server call, through the unsaved-changes
+    /// check (A-20); Ctrl and middle click open a new tab.
+    /// </summary>
+    Link,
 }
 
 /// <summary>
