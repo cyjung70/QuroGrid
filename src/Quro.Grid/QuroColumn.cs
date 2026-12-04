@@ -142,6 +142,16 @@ public sealed class QuroColumn : ComponentBase, IDisposable
     /// <summary>Parsed <see cref="Mask"/>; null when the column is not a Mask cell.</summary>
     internal QuroMask? ParsedMask { get; private set; }
 
+    /// <summary>
+    /// Address of a <see cref="CellType.Link"/> column (A-81), e.g. <c>/orders/{orderNo}</c>. Each
+    /// <c>{field}</c> is replaced by that field of the row, URL-encoded. When a placeholder value is empty, or the row
+    /// is marked deleted, the cell shows its text without a link. Required on a Link column, not allowed on others.
+    /// </summary>
+    [Parameter] public string? Href { get; set; }
+
+    /// <summary>Parsed <see cref="Href"/>: literal text, or a field name when <c>IsField</c>. Null when the column is not a Link cell.</summary>
+    internal IReadOnlyList<(string Text, bool IsField)>? HrefParts { get; private set; }
+
     private object? _rendered;
     private IQuroDataSet? _codes;   // OptionsSource whose events this column follows
     private Dictionary<string, List<ComboOption>>? _lists;   // code lists by parent key (AllCodes = no filter), dropped on any code change
@@ -155,6 +165,7 @@ public sealed class QuroColumn : ComponentBase, IDisposable
             throw new InvalidOperationException($"{nameof(QuroColumn)}은 QuroGrid 안에서만 쓸 수 있습니다.");
         CheckCodeSource();
         CheckMask();
+        CheckHref();
         BindCodes(OptionsSource);
         Host.AddColumn(this);
     }
@@ -164,11 +175,12 @@ public sealed class QuroColumn : ComponentBase, IDisposable
     {
         object now = (Field, HeaderKey, Type, Format, ReadOnly, Width, Aggregate, CurrencyField, Required, Min, Max,
             (Lookup, Options, CheckedValue, UncheckedValue, TextKey), (NewRowOnly, Filterable, Sortable, Groupable),
-            (Compute, CellStyle, Align, VAlign, MergeRepeated), (OptionsSource, ValueField, TextField, FilterField, ParentField), Mask);
+            (Compute, CellStyle, Align, VAlign, MergeRepeated), (OptionsSource, ValueField, TextField, FilterField, ParentField), (Mask, Href));
         if (_rendered is not null && !Equals(now, _rendered))
         {
             CheckCodeSource();
             CheckMask();
+            CheckHref();
             BindCodes(OptionsSource);
             _lists = null;
             Host?.ColumnChanged(this);
@@ -183,6 +195,43 @@ public sealed class QuroColumn : ComponentBase, IDisposable
         if (Type != CellType.Mask && Mask is not null)
             throw new ArgumentException($"QuroColumn '{Field}': Mask는 Type이 Mask인 컬럼에만 씁니다.", nameof(Mask));
         ParsedMask = Mask is null ? null : QuroMask.Parse(Mask, nameof(Mask));
+    }
+
+    private void CheckHref()
+    {
+        if (Type == CellType.Link && string.IsNullOrEmpty(Href))
+            throw new ArgumentException($"QuroColumn '{Field}': Link 셀에는 Href가 필요합니다.", nameof(Href));
+        if (Type != CellType.Link && Href is not null)
+            throw new ArgumentException($"QuroColumn '{Field}': Href는 Type이 Link인 컬럼에만 씁니다.", nameof(Href));
+        HrefParts = Href is null ? null : ParseHref(Href);
+    }
+
+    /// <summary>Splits an Href template into literal text and <c>{field}</c> placeholders.</summary>
+    private List<(string Text, bool IsField)> ParseHref(string href)
+    {
+        var parts = new List<(string, bool)>();
+        var at = 0;
+        while (at < href.Length)
+        {
+            var open = href.IndexOf('{', at);
+            var stray = href.IndexOf('}', at);
+            if (stray >= 0 && (open < 0 || stray < open))
+                throw new ArgumentException($"QuroColumn '{Field}': Href의 '}}' 앞에 '{{'가 없습니다: {href}", nameof(Href));
+            if (open < 0)
+            {
+                parts.Add((href[at..], false));
+                break;
+            }
+            var close = href.IndexOf('}', open + 1);
+            var name = close < 0 ? "" : href[(open + 1)..close];
+            if (name.Length == 0 || name.Contains('{'))
+                throw new ArgumentException($"QuroColumn '{Field}': Href의 자리 표시가 잘못되었습니다: {href}", nameof(Href));
+            if (open > at)
+                parts.Add((href[at..open], false));
+            parts.Add((name, true));
+            at = close + 1;
+        }
+        return parts;
     }
 
     private void CheckCodeSource()

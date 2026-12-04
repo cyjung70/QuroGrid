@@ -555,6 +555,7 @@ async function handleKey(s, k) {
             return;
         case 'Enter':
             if (!s.editing && (type === 'button' || type === 'image')) return cellAction(s, type);   // Button·Image 셀: 클릭, 이동 없음
+            if (!s.editing && type === 'link') return followLink(s);   // Link cell: follow the link, no move (A-81)
             if (s.editing && !(await commit(s, true))) return;
             await moveEnter(s);
             return;
@@ -1023,6 +1024,14 @@ function placePicker(s) {
 function cellAction(s, type) {
     const method = type === 'check' ? 'ToggleCheck' : type === 'image' ? 'ClickCell' : 'ClickButton';
     return s.dotnet.invokeMethodAsync(method, s.active.row, s.active.field);
+}
+
+/**
+ * Enter on a Link cell (A-81): clicks the cell's link, so the leave check (A-20) and Blazor navigation handle it
+ * like a mouse click. No server call; nothing happens when the cell has no link.
+ */
+function followLink(s) {
+    currentCell(s)?.querySelector('a.quro-link')?.click();
 }
 
 async function cancel(s) {
@@ -1670,7 +1679,7 @@ function applyMask(input) {
     input.setSelectionRange(newCaret, newCaret);
 }
 
-/** 셀 종류 (서버가 data-type으로 표시: date·combo·check·popup·button·mask·image·label, Text·Number·Currency는 없음) */
+/** 셀 종류 (서버가 data-type으로 표시: date·combo·check·popup·button·mask·image·label·link, Text·Number·Currency는 없음) */
 function cellType(cell) {
     return cell?.dataset.type ?? null;
 }

@@ -1,0 +1,44 @@
+@page "/links"
+@rendermode InteractiveServer
+@using Quro.Grid
+@using Quro.Grid.Data
+@using Quro.Grid.Sample.Data
+
+<PageTitle>@L["sample.links.title"]</PageTitle>
+
+<h1>@L["sample.links.title"]</h1>
+
+@* Link cells (GS-113, A-81): a click or Enter opens the invoice; with unsaved changes the grid asks first (A-20) *@
+<QuroGrid TItem="SampleInvoice" DataSet="_invoices" Localizer="L">
+    <QuroColumn Field="InvoiceNo" HeaderKey="sample.links.invoice" Type="CellType.Link" Href="/links/invoice/{InvoiceNo}" Width="160" />
+    <QuroColumn Field="Supplier" HeaderKey="sample.links.supplier" Width="160" />
+</QuroGrid>
+
+<dl>
+    <dt>@L["sample.changes"]</dt>
+    <dd data-testid="changes">@ChangedRows</dd>
+</dl>
+
+@code {
+    private static readonly SampleLocalizer L = new();
+    private readonly QuroDataSet<SampleInvoice> _invoices = new();
+
+    private int ChangedRows
+    {
+        get
+        {
+            var c = _invoices.GetChanges();
+            return c.Inserted.Count + c.Updated.Count + c.Deleted.Count;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _invoices.Load(
+        [
+            new SampleInvoice { Id = 1, InvoiceNo = "INV-001", Supplier = "Acme" },
+            new SampleInvoice { Id = 2, Supplier = "Not issued yet" },
+        ]);
+        _invoices.ValueChanged += (_, _) => InvokeAsync(StateHasChanged);
+    }
+}
