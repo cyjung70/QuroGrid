@@ -4,6 +4,8 @@ QuroGrid 공개 API 변경 기록. 형식: 버전 — 날짜, 그 아래 Added /
 소비자(QuroERP)는 버전을 올리기 전에 이 파일을 읽는다.
 
 ## Unreleased
+
+## 0.5.0-alpha.11 — 2026-12-04
 - Added: `CellType.Link`, `QuroColumn.Href`, CSS 클래스 `quro-link`, 색 토큰 `--quro-link` — `{필드}` 템플릿으로 채운 주소로 가는 읽기 전용 링크 셀. 클릭·Enter로 이동(서버 호출 없음), 미저장 변경이 있으면 이탈 확인(A-20)을 거침 (A-81, GS-113, QuroERP 요청). 소비자 조치: 없음. 임시 "송장 열기" 버튼은 Link 열로 바꿀 수 있다
 
 ## 0.5.0-alpha.10 — 2026-11-07
