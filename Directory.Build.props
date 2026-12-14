@@ -2,8 +2,8 @@
   <!-- Package metadata shared by Quro.Grid.Data, Quro.Grid.Definition, Quro.Grid, Quro.UI.
        Version is overridden by scripts/pack-local.ps1 (-p:Version=...). -->
   <PropertyGroup>
-    <VersionPrefix>0.5.0</VersionPrefix>
-    <VersionSuffix>alpha.11</VersionSuffix>
+    <VersionPrefix>0.6.0</VersionPrefix>
+    <VersionSuffix>alpha.1</VersionSuffix>
     <Authors>QuroERP Community</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/cyjung70/QuroGrid</PackageProjectUrl>
