@@ -1471,17 +1471,23 @@ public partial class QuroGrid<TItem> where TItem : class
     /// <summary>Whether a row is checked (GS-116). Deleted rows never are.</summary>
     internal bool IsRowChecked(int rowKey)
     {
-        PurgeChecks();
-        return _checked.Contains(rowKey);
+        ClearChecksAfterLoad();   // per drawn row: no pass over all rows (R4)
+        return _checked.Contains(rowKey) && DataSet.GetState(rowKey) != RowState.Deleted;
+    }
+
+    private void ClearChecksAfterLoad()
+    {
+        if (_checkedGeneration == DataSet.Generation)
+            return;
+        _checkedGeneration = DataSet.Generation;
+        _checked.Clear();
     }
 
     private void PurgeChecks()
     {
-        if (_checkedGeneration != DataSet.Generation)
-        {
-            _checkedGeneration = DataSet.Generation;
-            _checked.Clear();
-        }
+        ClearChecksAfterLoad();
+        if (_checked.Count == 0)
+            return;
         var existing = DataSet.RowKeys.ToHashSet();
         _checked.RemoveWhere(k => !existing.Contains(k) || DataSet.GetState(k) == RowState.Deleted);
     }
@@ -1521,6 +1527,7 @@ public partial class QuroGrid<TItem> where TItem : class
     /// <summary>aria-checked of the header box: true, false or mixed.</summary>
     internal string HeaderCheckState()
     {
+        PurgeChecks();   // once per grid render: deleted rows lose their check, also when Undo brings them back
         var rows = CheckableRows();
         var count = rows.Count(IsRowChecked);
         return count == 0 ? "false" : count == rows.Count ? "true" : "mixed";

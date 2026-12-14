@@ -109,8 +109,8 @@ TOBE의 Harness 8개 중 QuroGrid가 판정할 수 있는 것은 여기서, Quro
 | GS-D10 refs 3행 확정, `AddRows` 1회 | 규칙 `lookup`은 앱 조회 — GS-D15의 `AddRows` 1회 원칙만 유지 |
 | GS-D11 레거시 변환기 | 폐기 (QuroERP) |
 
-## GS-D23 폼 12칸 (QuroERP 1.1 요청 G7, 결정 대기)
+## GS-D23 폼 12칸 (QuroERP 1.1 요청 G7, A-87 — 완료)
 - 계층: xUnit (`Quro.Grid.Definition.Tests`)
-- Given `form.cols`가 1~12(잠정: 12의 약수 1·2·3·4·6·12)이고 필드 `span`이 1~`cols`일 때 / When 로드하면 / Then 오류 없이 읽고 `FieldDef.GridSpan`(12칸 기준 = `span × 12 / cols`)을 채운다. 예전 `cols: 4` 정의는 `span×3`. 범위를 벗어나면 기존 `cols`·`span` 검사 오류
+- Given `form.cols`가 12의 약수 1·2·3·4·6·12이고 필드 `span`이 1~`cols`일 때 / When 로드하면 / Then 오류 없이 읽고 `FieldDef.GridSpan`(12칸 기준 = `span × 12 / cols`)을 채운다. 예전 `cols: 4` 정의는 `span×3`. `span`이 범위를 벗어나면 기존 V-03, `cols`가 그 밖의 값이면 `cols` 줄에 V-03. 테스트: `GS_D23_FormGridTests`
 - 폼을 그리는 것은 QuroERP(설계서 v0.2 2장). QuroGrid는 스키마·모델만 바꾼다
 - 근거: QuroERP 요청 G7, 설계서 v0.2 4.3 (`cols` 1~4를 넓힘)

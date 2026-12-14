@@ -5,6 +5,20 @@ QuroGrid 공개 API 변경 기록. 형식: 버전 — 날짜, 그 아래 Added /
 
 ## Unreleased
 
+## 0.6.0-alpha.1 — 2026-12-15
+QuroERP 1.1 요청 G1·G3~G10 (A-82~A-90). 기본값으로는 기존 화면이 그대로지만, `Validate()` 결과와 비어 있는 필수 셀 배경이 바뀌어 MINOR를 올린다. 소비자 조치: 아래 Changed 두 항목 확인, 새 기능을 켜는 화면은 리소스 키 추가
+- Changed: `QuroDataSet.Validate()`가 열 메타 `MaxLength`·`Scale`도 검사한다 (A-86, A-63 변경, GS-118). 소비자 조치: `[MaxLength]`·`Scale`이 있는 열에서 그 값을 넘는 행이 이제 오류로 나온다. 로컬라이저에 `quro.validation.maxLength`·`quro.validation.scale` 추가
+- Changed: 편집 가능한 필수 셀이 비어 있으면 연노랑 배경(`quro-required`, 토큰 `--quro-required-bg`) (A-82, GS-114). 소비자 조치: 없음. 색을 바꾸려면 토큰을 지정
+- Added: 최대 길이·소수 자릿수를 넘는 값에 셀 오류 표시(값은 유지), `QuroDataSet.AutoMarkErrors`(기본 false, 켜면 `Validate()`가 오류 셀을 표시), `ValidationKeys.MaxLength`·`Scale` (A-86, GS-118)
+- Added: `QuroGrid.RowBadge`, `RowBadge`, `RowBadgeLevel`, `QuroDataSet.SetRowMark`·`GetRowMark` — 행 상태 열의 배지와 ⚠ 행 표시 (A-83, GS-115)
+- Added: `QuroGrid.ShowCheckColumn`·`OnCheckedChanged`·`GetCheckedRowKeys()`·`ToggleRowCheck`·`ToggleAllChecks`, `CheckedChangedArgs`, `GridKeys.RowCheck`·`RowCheckAll` — 행 상태를 바꾸지 않는 체크 열 (A-84, GS-116). 소비자 조치: 켠다면 리소스 키 `quro.rowcheck.row`·`quro.rowcheck.all` 추가
+- Added: `QuroColumn.ButtonEnabled` — 행마다 버튼 사용 여부 (A-85, GS-117)
+- Added: `FieldDef.GridSpan`, TOON `form.cols` 6·12 허용 — 폼 12칸 (A-87, GS-D23). 소비자 조치: 폼 렌더러는 `GridSpan`으로 12칸 격자에 놓을 수 있다. `cols`가 1·2·3·4·6·12가 아닌 정의는 이제 V-03 (이전에는 검사하지 않았다)
+- Added: `QuroGrid.NewRowPlaceholderKey`, `CommitNewRow` — 값을 입력하면 행이 추가되는 입력 행 (A-88, GS-119)
+- Added: Shift+Enter(반대 방향 이동), Ctrl+D(위 행 값 복사, `FillDown`) (A-89, GS-120)
+- Added: `QuroGrid.ShowEditMark`(✎ 편집 표시, 토큰 `--quro-edit-mark`)·`ColumnLines`(세로 구분선), 합계 행이 스크롤해도 아래에 고정 (A-90, GS-121)
+- Changed: 패키지 의존성 `Microsoft.AspNetCore.Components.Web`·`Microsoft.Extensions.Localization.Abstractions` 10.0.11 → 10.0.16 (보안 권고 GHSA-rqwp-67g9-2w53 경고로 빌드가 실패해서). 소비자 조치: 소비자도 ASP.NET Core 10.0.16 이상
+
 ## 0.5.0-alpha.11 — 2026-12-04
 - Added: `CellType.Link`, `QuroColumn.Href`, CSS 클래스 `quro-link`, 색 토큰 `--quro-link` — `{필드}` 템플릿으로 채운 주소로 가는 읽기 전용 링크 셀. 클릭·Enter로 이동(서버 호출 없음), 미저장 변경이 있으면 이탈 확인(A-20)을 거침 (A-81, GS-113, QuroERP 요청). 소비자 조치: 없음. 임시 "송장 열기" 버튼은 Link 열로 바꿀 수 있다
 

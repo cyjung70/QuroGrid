@@ -16,6 +16,8 @@ paths:
 | `Deleted` | 저장 시 DELETE. 화면 처리는 그리드 옵션, 기본 숨김 (O-02) |
 
 - 필수 API: `GetState`, `GetOriginal`, `SetValue`, `AddRow`, `AddRows`(일괄, R3), `DeleteRow`, `RevertRow`, `Validate`, `GetChanges`, `AcceptChanges`, `RejectChanges`
+- `MaxLength`·`Scale` 초과 값은 유지하고 셀에 Error 표시(DataSet 소유 표시, A-86). `Validate`는 규칙·`Required`·`MaxLength`·`Scale`을 본다. `AutoMarkErrors`(기본 끔)면 `Validate`가 오류 셀을 표시. 앱이 `SetCellMark`로 넣은 표시는 DataSet이 지우지 않는다
+- 행 표시 `SetRowMark`·`GetRowMark` (A-83): 리비전만 올리고 Undo 이력에 없음
 - 조회 `QueryRowKeys(filter, sort, includeDeleted)` (A-54): 읽기 전용. 순서·상태·현재 행·Undo를 바꾸지 않고 이벤트 없음. 그리드 정렬·필터와 별개
 - 저장 payload: `{ inserted[], updated[], deleted[] }`. 수정·삭제 행은 `version` 포함
 - `SaveAsync(http, url)`: 2xx → `AcceptChanges`, 409 → `Conflict`, 그 밖 → `Failed` (변경분 유지). 성공 후 재조회는 앱이 한다
