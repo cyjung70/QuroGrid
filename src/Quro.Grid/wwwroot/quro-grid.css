@@ -224,6 +224,23 @@
 .quro-row-state[data-state=updated]::before { content: "\25CF"; }
 .quro-row-state[data-state=deleted]::before { content: "\2212"; }
 
+/* Row badges (RowBadge, GS-115): the app's level picks the icon and color, in place of the edit state */
+.quro-row-state[data-badge] { font-weight: 700; }
+.quro-row-state[data-badge=info] { color: var(--qg-active); }
+.quro-row-state[data-badge=success] { color: var(--qg-tone-success); }
+.quro-row-state[data-badge=warning] { color: var(--qg-warning-line); }
+.quro-row-state[data-badge=error] { color: var(--qg-error-line); }
+.quro-row-state[data-badge=info]::before { content: "i"; }
+.quro-row-state[data-badge=success]::before { content: "\2713"; }
+.quro-row-state[data-badge=warning]::before { content: "!"; }
+.quro-row-state[data-badge=error]::before { content: "\2715"; }
+
+/* Row marks (DataSet.SetRowMark, GS-115): a warning sign on the mark's background, over badges and states */
+.quro-row-state[data-mark] { font-weight: 700; }
+.quro-row-state[data-mark=warning] { color: var(--qg-warning-line); background: var(--qg-warning); }
+.quro-row-state[data-mark=error] { color: var(--qg-error-line); background: var(--qg-error); }
+.quro-row-state[data-mark]::before { content: "\26A0"; }
+
 /* CellStyle tones (A-59). Before the marks so an error or warning background wins over Highlight */
 /* Label cell (A-56): static text, read-only like Text; only the look differs.
    Kept before the tone rules with the same specificity, so CellStyle tones win */

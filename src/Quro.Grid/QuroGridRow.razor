@@ -13,9 +13,9 @@
     @if (Grid.ShowRowState)
     {
         @* display only (GS-106): no data-field, so quro-grid.js never selects, copies or moves onto it. The symbol comes from CSS *@
-        var state = Grid.DataSet.GetState(RowKey);
+        var shown = Grid.RowStateCell(RowKey, Badge);
         <div class="quro-cell quro-row-state quro-frozen" role="gridcell" aria-colindex="@Grid.RowStateColIndex"
-             data-state="@Grid.RowStateName(state)" title="@Grid.RowStateText(state)" aria-label="@Grid.RowStateText(state)"></div>
+             data-state="@shown.State" data-badge="@shown.Badge" data-mark="@shown.Mark" title="@shown.Text" aria-label="@shown.Text"></div>
     }
     @for (var i = 0; i < Grid.Columns.Count; i++)
     {
@@ -95,7 +95,7 @@
 </div>
 
 @code {
-    private (int Revision, int Epoch, int RowIndex, int Number, bool Locked, string? EditingField, bool PickerOpen, int Level, bool? Expanded, string? Merge)? _rendered;
+    private (int Revision, int Epoch, int RowIndex, int Number, bool Locked, string? EditingField, bool PickerOpen, int Level, bool? Expanded, string? Merge, RowBadge? Badge)? _rendered;
 
     [Parameter, EditorRequired] public QuroGrid<TItem> Grid { get; set; } = default!;
     [Parameter, EditorRequired] public int RowKey { get; set; }
@@ -112,13 +112,15 @@
     [Parameter] public bool? Expanded { get; set; }
     /// <summary>The merge state of each column (GS-110), or null. A neighbor's edit can change it, so it is in the render key.</summary>
     [Parameter] public string? Merge { get; set; }
+    /// <summary>The app's badge (GS-115), or null. It can change without a value change, so it is in the render key.</summary>
+    [Parameter] public RowBadge? Badge { get; set; }
     [Parameter] public string? EditingField { get; set; }
     [Parameter] public bool PickerOpen { get; set; }
 
     /// <summary>행 단위 렌더 (R4): 행 리비전·편집 셀·선택 목록·위치·그리드 epoch가 바뀐 행만 다시 그린다.</summary>
     protected override bool ShouldRender()
     {
-        var now = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge);
+        var now = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge);
         if (_rendered == now)
             return false;
         _rendered = now;
@@ -126,7 +128,7 @@
     }
 
     // 첫 렌더는 ShouldRender를 거치지 않으므로 여기서 기록한다.
-    protected override void OnInitialized() => _rendered = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge);
+    protected override void OnInitialized() => _rendered = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge);
 
     private static string MarkClass(string cls, CellMark? mark) => mark?.Level switch
     {

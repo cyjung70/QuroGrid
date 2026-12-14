@@ -147,6 +147,13 @@ public partial class QuroGrid<TItem> where TItem : class
     /// <summary>Draws lines between the columns of the body, subtotal and footer rows (GS-121, default on). Headers keep theirs.</summary>
     [Parameter] public bool ColumnLines { get; set; } = true;
 
+    /// <summary>
+    /// A badge per row in the row state column (GS-115; argument = row item, null = none), shown in place of the edit state symbol. A row
+    /// mark (<see cref="QuroDataSet{T}.SetRowMark"/>) wins over it. Asked when a row is drawn and only with <see cref="ShowRowState"/>;
+    /// after changing what it returns without changing a value, call <see cref="Refresh"/>.
+    /// </summary>
+    [Parameter] public Func<object, RowBadge?>? RowBadge { get; set; }
+
     /// <summary>Resource key of the number column's header (GS-100). Empty header when not set.</summary>
     [Parameter] public string? RowNumberHeaderKey { get; set; }
 
@@ -1336,6 +1343,21 @@ public partial class QuroGrid<TItem> where TItem : class
 
     /// <summary>aria-colindex of the state column: after the number column (GS-106).</summary>
     internal int RowStateColIndex => ShowRowNumbers ? 2 : 1;
+
+    /// <summary>The app's badge for a row (GS-115), or null. Only asked when the state column shows.</summary>
+    internal RowBadge? BadgeOf(int rowKey) =>
+        ShowRowState && RowBadge is { } badge ? badge(DataSet.GetItem(rowKey)) : null;
+
+    /// <summary>What the state cell shows (GS-106, GS-115): a row mark, else a badge, else the edit state. Attribute values and text.</summary>
+    internal (string? Mark, string? Badge, string? State, string? Text) RowStateCell(int rowKey, RowBadge? badge)
+    {
+        if (DataSet.GetRowMark(rowKey) is { } mark)
+            return (mark.Level == CellMarkLevel.Error ? "error" : "warning", null, null, Text(mark.MessageKey));
+        if (badge is not null)
+            return (null, badge.Level.ToString().ToLowerInvariant(), null, Text(badge.TooltipKey));
+        var state = DataSet.GetState(rowKey);
+        return (null, null, RowStateName(state), RowStateText(state));
+    }
 
     /// <summary>The state cell's data-state, which picks the symbol in CSS. Null for an unchanged row (GS-106).</summary>
     internal string? RowStateName(RowState state) => state switch

@@ -367,6 +367,20 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
         row.Revision++;
     }
 
+    /// <summary>
+    /// Marks a whole row (A-83): a grid with ShowRowState shows a warning or error icon and the message at the front of the row, in place
+    /// of the edit state and any row badge. Null clears it. Like cell marks, not a change and not in the undo history; Load clears it.
+    /// </summary>
+    public void SetRowMark(int rowKey, CellMark? mark)
+    {
+        var row = Find(rowKey);
+        row.RowMark = mark;
+        row.Revision++;
+    }
+
+    /// <summary>Mark on a row (<see cref="SetRowMark"/>), or null.</summary>
+    public CellMark? GetRowMark(int rowKey) => Find(rowKey).RowMark;
+
     /// <summary>Mark on a cell, or null when the cell has none.</summary>
     public CellMark? GetCellMark(int rowKey, string field)
     {
@@ -953,6 +967,9 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
 
         /// <summary>앱이 지정한 셀 표시. 행과 함께 사라진다.</summary>
         public Dictionary<string, CellMark> Marks { get; } = [];
+
+        /// <summary>The app's mark on the whole row (A-83), or null.</summary>
+        public CellMark? RowMark { get; set; }
 
         /// <summary>Fields whose mark the data set put (limits, AutoMarkErrors), A-86. The app's marks are not in it.</summary>
         public HashSet<string> OwnedMarks { get; } = [];

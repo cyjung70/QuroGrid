@@ -142,7 +142,7 @@
                             Context="key">
                     <ItemContent>
                         <QuroGridRow @key="key" TItem="TItem" Grid="this" RowKey="key" RowIndex="RowIndexOf(key)"
-                                     Revision="DataSet.GetRevision(key)" Epoch="_epoch" Locked="RowLocked(key)"
+                                     Revision="DataSet.GetRevision(key)" Epoch="_epoch" Locked="RowLocked(key)" Badge="BadgeOf(key)"
                                      Number="@(ShowRowNumbers ? RowIndexOf(key) + 1 : 0)"
                                      EditingField="@(_editing?.RowKey == key ? _editing.Value.Field : null)"
                                      PickerOpen="IsPickerOpen(key)" />
@@ -161,7 +161,7 @@
                         var key = item.RowKey;
                         rowNumber++;
                         <QuroGridRow @key="key" TItem="TItem" Grid="this" RowKey="key" RowIndex="item.Index"
-                                     Revision="DataSet.GetRevision(key)" Epoch="_epoch" Locked="RowLocked(key)"
+                                     Revision="DataSet.GetRevision(key)" Epoch="_epoch" Locked="RowLocked(key)" Badge="BadgeOf(key)"
                                      Number="@(ShowRowNumbers ? rowNumber : 0)"
                                      Level="item.Level" Expanded="@(item.HasChildren ? item.Expanded : null)"
                                      Merge="@merges?.GetValueOrDefault(key)"
