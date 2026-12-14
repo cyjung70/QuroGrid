@@ -28,4 +28,8 @@ public static class ValidationKeys
     public const string MaxExclusive = "quro.validation.maxExclusive";
     /// <summary>Value equals the number that is not allowed.</summary>
     public const string NotEqual = "quro.validation.notEqual";
+    /// <summary>Text is longer than the column's <see cref="DataSetColumn.MaxLength"/> (A-86).</summary>
+    public const string MaxLength = "quro.validation.maxLength";
+    /// <summary>Number has more decimal places than the column's <see cref="DataSetColumn.Scale"/> (A-86).</summary>
+    public const string Scale = "quro.validation.scale";
 }

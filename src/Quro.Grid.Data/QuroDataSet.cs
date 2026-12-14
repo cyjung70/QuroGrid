@@ -351,11 +351,15 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
     public bool TryParseText(string field, string? text, IFormatProvider culture, out object? value) =>
         TryParse(text, Field(field).PropertyType, culture, out value);
 
-    /// <summary>앱이 판정한 셀 표시를 지정한다. null이면 지운다 (Spec 4.9, GS-008).</summary>
+    /// <summary>
+    /// 앱이 판정한 셀 표시를 지정한다. null이면 지운다 (Spec 4.9, GS-008). The app's mark replaces one the data set set (A-86), and
+    /// the data set never changes or clears it.
+    /// </summary>
     public void SetCellMark(int rowKey, string field, CellMark? mark)
     {
         var name = Field(field).Name;
         var row = Find(rowKey);
+        row.OwnedMarks.Remove(name);
         if (mark is null)
             row.Marks.Remove(name);
         else
@@ -426,9 +430,71 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
         if (row.State is RowState.Normal or RowState.Updated)
             row.State = MatchesOriginal(row) ? RowState.Normal : RowState.Updated;
 
+        Recheck(row, prop.Name);
         if (!Equals(old, value))
             ValueChanged?.Invoke(this, new DataSetValueChangedEventArgs(rowKey, prop.Name, old, value));
     }
+
+    /// <summary>
+    /// When true, <see cref="Validate"/> puts an Error mark (the error's message key) on every cell it reports and clears the marks it put
+    /// earlier on cells that pass now; a cell with such a mark is checked again when its value changes (A-86, default false). Marks the app
+    /// set with <see cref="SetCellMark"/> are never changed. A grid shows new marks when it redraws (its <c>Refresh</c>).
+    /// </summary>
+    public bool AutoMarkErrors { get; set; }
+
+    /// <summary>
+    /// Updates the data set's own mark on a cell (A-86): a value over the column's MaxLength or Scale is marked, and a cell marked by
+    /// <see cref="Validate"/> (AutoMarkErrors) is checked again. An app mark wins.
+    /// </summary>
+    private void Recheck(Row row, string field)
+    {
+        var owned = row.OwnedMarks.Contains(field);
+        if (!owned && row.Marks.ContainsKey(field))
+            return;
+        var key = owned && AutoMarkErrors ? CellErrors(row, field).FirstOrDefault() : LimitError(field, Fields[field].GetValue(row.Item));
+        SetOwnedMark(row, field, key);
+    }
+
+    private void RecheckRow(Row row)
+    {
+        foreach (var field in _columns.Where(c => c.MaxLength is not null || c.Scale is not null).Select(c => c.Name)
+                     .Union(row.OwnedMarks).ToList())
+            Recheck(row, field);
+    }
+
+    /// <summary>Puts the data set's Error mark with <paramref name="key"/> on a cell, or clears its own mark when null.</summary>
+    private static void SetOwnedMark(Row row, string field, string? key)
+    {
+        if (key is null)
+        {
+            if (row.OwnedMarks.Remove(field))
+            {
+                row.Marks.Remove(field);
+                row.Revision++;
+            }
+            return;
+        }
+        var mark = new CellMark(CellMarkLevel.Error, key);
+        if (row.Marks.TryGetValue(field, out var now) && now == mark)
+            return;
+        row.Marks[field] = mark;
+        row.OwnedMarks.Add(field);
+        row.Revision++;
+    }
+
+    /// <summary>MaxLength or Scale error of a value, or null (A-86).</summary>
+    private string? LimitError(string field, object? value)
+    {
+        var column = _columns[Array.FindIndex(_columns, c => c.Name == field)];
+        if (column.MaxLength is { } max && value is string text && text.Length > max)
+            return ValidationKeys.MaxLength;
+        if (column.Scale is { } scale && ToDecimal(value) is { } number && DecimalPlaces(number) > scale)
+            return ValidationKeys.Scale;
+        return null;
+    }
+
+    /// <summary>Decimal places without trailing zeros (1.2300 has 2).</summary>
+    private static int DecimalPlaces(decimal value) => (value / 1.000000000000000000000000000000000m).Scale;
 
     /// <summary>
     /// 행 추가. 상태는 Inserted. <paramref name="afterRowKey"/>가 있으면 그 행 바로 아래, 없으면 끝.
@@ -498,34 +564,77 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
 
     /// <summary>
     /// 필수·범위 검증. 저장 대상인 Inserted·Updated 행만 검사한다 (손대지 않은 빈 행 제외).
-    /// 필수는 <see cref="SetRule"/> 규칙 또는 열 메타 <see cref="DataSetColumn.Required"/> (A-63).
+    /// 필수는 <see cref="SetRule"/> 규칙 또는 열 메타 <see cref="DataSetColumn.Required"/> (A-63). Also the column's
+    /// <see cref="DataSetColumn.MaxLength"/> and <see cref="DataSetColumn.Scale"/> (A-86). With <see cref="AutoMarkErrors"/> the
+    /// error cells are marked.
     /// </summary>
     public ValidationResult Validate()
     {
         var errors = new List<ValidationError>();
-        var required = _columns.Where(c => c.Required).Select(c => c.Name).ToHashSet();
-        var checks = _rules.Concat(required.Where(f => !_rules.ContainsKey(f)).Select(f => KeyValuePair.Create(f, new FieldRule()))).ToList();
+        var fields = CheckedFields();
+        foreach (var row in _rows.Where(Checked))
+            foreach (var field in fields)
+                foreach (var key in CellErrors(row, field))
+                    errors.Add(new ValidationError(row.Key, field, key));
 
-        foreach (var row in _rows.Where(r => r.State is RowState.Inserted or RowState.Updated && !Untouched(r)))
-        foreach (var (field, rule) in checks)
+        if (AutoMarkErrors)
+            MarkErrors(errors);
+        return new ValidationResult { Errors = errors };
+    }
+
+    /// <summary>Fields with something to check: rules first, then required and limited columns, in that order.</summary>
+    private List<string> CheckedFields() =>
+        _rules.Keys
+            .Concat(_columns.Where(c => c.Required).Select(c => c.Name))
+            .Concat(_columns.Where(c => c.MaxLength is not null || c.Scale is not null).Select(c => c.Name))
+            .Distinct()
+            .ToList();
+
+    /// <summary>A row Validate checks: an added or edited row, not an untouched blank row.</summary>
+    private static bool Checked(Row row) => row.State is RowState.Inserted or RowState.Updated && !Untouched(row);
+
+    /// <summary>The message keys of one cell's errors, in a fixed order. None on a row Validate doesn't check.</summary>
+    private IEnumerable<string> CellErrors(Row row, string field)
+    {
+        if (!Checked(row))
+            yield break;
+        var value = Fields[field].GetValue(row.Item);
+        var rule = _rules.GetValueOrDefault(field);
+        var column = _columns[Array.FindIndex(_columns, c => c.Name == field)];
+
+        if ((rule?.Required == true || column.Required) && (value is null || value is string s && string.IsNullOrWhiteSpace(s)))
+            yield return ValidationKeys.Required;
+
+        if (rule is not null && ToDecimal(value) is { } number)
         {
-            var value = Fields[field].GetValue(row.Item);
-
-            if ((rule.Required || required.Contains(field)) && (value is null || value is string s && string.IsNullOrWhiteSpace(s)))
-                errors.Add(new ValidationError(row.Key, field, ValidationKeys.Required));
-
-            if (ToDecimal(value) is { } number)
-            {
-                if (rule.Min is { } min && (rule.MinExclusive ? number <= min : number < min))
-                    errors.Add(new ValidationError(row.Key, field, rule.MessageKey ?? (rule.MinExclusive ? ValidationKeys.MinExclusive : ValidationKeys.Min)));
-                if (rule.Max is { } max && (rule.MaxExclusive ? number >= max : number > max))
-                    errors.Add(new ValidationError(row.Key, field, rule.MessageKey ?? (rule.MaxExclusive ? ValidationKeys.MaxExclusive : ValidationKeys.Max)));
-                if (number == rule.NotEqual)
-                    errors.Add(new ValidationError(row.Key, field, rule.MessageKey ?? ValidationKeys.NotEqual));
-            }
+            if (rule.Min is { } min && (rule.MinExclusive ? number <= min : number < min))
+                yield return rule.MessageKey ?? (rule.MinExclusive ? ValidationKeys.MinExclusive : ValidationKeys.Min);
+            if (rule.Max is { } max && (rule.MaxExclusive ? number >= max : number > max))
+                yield return rule.MessageKey ?? (rule.MaxExclusive ? ValidationKeys.MaxExclusive : ValidationKeys.Max);
+            if (number == rule.NotEqual)
+                yield return rule.MessageKey ?? ValidationKeys.NotEqual;
         }
 
-        return new ValidationResult { Errors = errors };
+        if (LimitError(field, value) is { } limit)
+            yield return limit;
+    }
+
+    /// <summary>AutoMarkErrors (A-86): marks each error cell with its first error and clears the data set's marks on cells that pass.</summary>
+    private void MarkErrors(List<ValidationError> errors)
+    {
+        var first = errors.GroupBy(e => (e.RowKey, e.Field)).ToDictionary(g => g.Key, g => g.First().MessageKey);
+        foreach (var row in _rows)
+        {
+            foreach (var field in row.OwnedMarks.ToList())
+                if (!first.ContainsKey((row.Key, field)))
+                    SetOwnedMark(row, field, null);
+        }
+        foreach (var ((rowKey, field), key) in first)
+        {
+            var row = _byKey[rowKey];
+            if (row.OwnedMarks.Contains(field) || !row.Marks.ContainsKey(field))
+                SetOwnedMark(row, field, key);
+        }
     }
 
     /// <summary>미저장 변경이 있는지 (Normal이 아닌 행). 이탈 경고·연결 끊김 경고에 쓴다 (R7).</summary>
@@ -671,6 +780,7 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
                 Fields[field].SetValue(target!.Item, value);
             target!.State = image.State;
             target.Revision++;
+            RecheckRow(target);
 
             if (returned)
                 RowAdded?.Invoke(this, new DataSetRowEventArgs(target.Key));
@@ -750,6 +860,7 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
             Fields[field].SetValue(row.Item, value);
         row.State = RowState.Normal;
         row.Revision++;
+        RecheckRow(row);
         RaiseValueChanges(row.Key, before, row.Item);
     }
 
@@ -842,5 +953,8 @@ public sealed class QuroDataSet<T> : IQuroDataSet where T : class
 
         /// <summary>앱이 지정한 셀 표시. 행과 함께 사라진다.</summary>
         public Dictionary<string, CellMark> Marks { get; } = [];
+
+        /// <summary>Fields whose mark the data set put (limits, AutoMarkErrors), A-86. The app's marks are not in it.</summary>
+        public HashSet<string> OwnedMarks { get; } = [];
     }
 }
