@@ -34,10 +34,14 @@ public sealed record ScreenDef(string Id, string Module, string Title, int Versi
 public sealed record PermDef(string Read, string Write);
 
 /// <summary>Form section.</summary>
-/// <param name="Cols">Number of layout columns (1-4)</param>
+/// <param name="Cols">Number of layout columns: a divisor of 12 (1, 2, 3, 4, 6, 12; GS-D23)</param>
 /// <param name="Fields">Fields in display order</param>
 /// <param name="ReadOnlyFor">Fields made read-only for a permission</param>
-public sealed record FormDef(int Cols, IReadOnlyList<FieldDef> Fields, IReadOnlyList<ReadOnlyRule> ReadOnlyFor);
+public sealed record FormDef(int Cols, IReadOnlyList<FieldDef> Fields, IReadOnlyList<ReadOnlyRule> ReadOnlyFor)
+{
+    /// <summary>Line of the <c>cols</c> key, for errors.</summary>
+    internal int ColsLine { get; init; }
+}
 
 /// <summary>One form field.</summary>
 /// <param name="Id">Field id (camelCase)</param>
@@ -52,7 +56,14 @@ public sealed record FormDef(int Cols, IReadOnlyList<FieldDef> Fields, IReadOnly
 /// <param name="On">Change handler id, or null</param>
 /// <param name="Source">Where the field row is</param>
 public sealed record FieldDef(string Id, string? Label, FieldType Type, FieldMode Mode, int? Max, CaseRule Case,
-    string? Default, string? DataSource, int Span, string? On, SourceInfo Source);
+    string? Default, string? DataSource, int Span, string? On, SourceInfo Source)
+{
+    /// <summary>
+    /// The field's span on a 12-column grid (GS-D23): <see cref="Span"/> × 12 / <see cref="FormDef.Cols"/>, 0 for hidden fields.
+    /// The loader fills it, so a consumer can lay out every form on 12 columns.
+    /// </summary>
+    public int GridSpan { get; init; }
+}
 
 /// <summary>Fields that become read-only for users with a permission.</summary>
 /// <param name="Perm">Permission id</param>
