@@ -41,7 +41,7 @@
     box-sizing: border-box;
     overflow: auto;
     max-width: 100%;
-    scroll-padding-left: calc(var(--qg-row-number-width, 0px) + var(--qg-row-state-width, 0px));   /* keyboard scrolling stops clear of the sticky number and state columns */
+    scroll-padding-left: calc(var(--qg-row-number-width, 0px) + var(--qg-row-state-width, 0px) + var(--qg-row-check-width, 0px));   /* keyboard scrolling stops clear of the sticky number and state columns */
     border: 1px solid var(--qg-border);
     background: var(--qg-bg);
     color: var(--qg-text);
@@ -223,6 +223,15 @@
 .quro-row-state[data-state=inserted]::before { content: "+"; }
 .quro-row-state[data-state=updated]::before { content: "\25CF"; }
 .quro-row-state[data-state=deleted]::before { content: "\2212"; }
+
+/* Row check column (ShowCheckColumn, GS-116): after the number and state columns, same look as a Check cell */
+.quro-row-check {
+    left: calc(var(--qg-row-number-width, 0px) + var(--qg-row-state-width, 0px));
+    width: var(--qg-row-check-width);
+    padding: 2px 0;
+    background: var(--qg-head-bg);
+    text-align: center;
+}
 
 /* Row badges (RowBadge, GS-115): the app's level picks the icon and color, in place of the edit state */
 .quro-row-state[data-badge] { font-weight: 700; }

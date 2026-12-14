@@ -119,6 +119,13 @@ public sealed class RowAddedArgs<TItem>(int rowKey, TItem item) where TItem : cl
     public TItem Item { get; } = item;
 }
 
+/// <summary>The row checks changed (OnCheckedChanged, GS-116): every checked row after the change, in screen order.</summary>
+public sealed class CheckedChangedArgs(IReadOnlyList<int> checkedRowKeys)
+{
+    /// <summary>Keys of the checked rows, in screen order.</summary>
+    public IReadOnlyList<int> CheckedRowKeys { get; } = checkedRowKeys;
+}
+
 /// <summary>행 삭제 후 (OnRowDeleted, Addendum A-14). 삭제 호출 1회에 한 번, 실제 삭제된 행 키(취소 행 제외).</summary>
 public sealed class RowDeletedArgs(IReadOnlyList<int> rowKeys)
 {
@@ -198,6 +205,10 @@ public static class GridKeys
     public const string RowStateUpdated = "quro.rowstate.updated";
     /// <summary>State column: a deleted row (GS-106).</summary>
     public const string RowStateDeleted = "quro.rowstate.deleted";
+    /// <summary>Accessible name of a row's check box (GS-116).</summary>
+    public const string RowCheck = "quro.rowcheck.row";
+    /// <summary>Accessible name of the header check box that checks every row (GS-116).</summary>
+    public const string RowCheckAll = "quro.rowcheck.all";
 
     /// <summary>Scroll button names (GS-101, screen readers).</summary>
     public const string ScrollUp = "quro.scroll.up";

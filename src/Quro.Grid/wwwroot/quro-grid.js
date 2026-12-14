@@ -107,6 +107,11 @@ function isRowDelete(e) {
     return e.key === 'Delete' && e.ctrlKey;
 }
 
+/** Ctrl+Space: check or clear the active row in the check column (GS-116) */
+function isRowCheckKey(e) {
+    return e.key === ' ' && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+}
+
 /** Ctrl+D: fill down from the row above or the first selected row (GS-120) */
 function isFillDown(e) {
     return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd';
@@ -152,10 +157,10 @@ function onKeyDown(s, e) {
     }
     // 편집 중이고 밀린 동작이 없으면 문자·화살표는 에디터가 그대로 받는다 (서버 호출 없음, R2)
     if (s.editing && s.pending === 0 && !gridKeyWhileEditing(s, e)) return;
-    if (!HANDLED.has(e.key) && !isChar(e) && !isRowDelete(e) && !isFillDown(e)) return;
+    if (!HANDLED.has(e.key) && !isChar(e) && !isRowDelete(e) && !isFillDown(e) && !isRowCheckKey(e)) return;
 
     e.preventDefault();   // Ctrl+D: not the browser's bookmark
-    const key = { key: isRowDelete(e) ? 'RowDelete' : isFillDown(e) ? 'FillDown' : e.key, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, char: isChar(e) };
+    const key = { key: isRowDelete(e) ? 'RowDelete' : isFillDown(e) ? 'FillDown' : isRowCheckKey(e) ? 'RowCheck' : e.key, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, char: isChar(e) };
     enqueue(s, () => typeAheadFilter(s, key)
         || (s.header ? handleHeaderKey(s, key) : s.group ? handleGroupKey(s, key) : handleKey(s, key)));
 }
@@ -170,7 +175,7 @@ function gridKeyWhileEditing(s, e) {
     if (isFillDown(e) && !(s.editing.local && isClean(s))) return true;   // kept from the browser (bookmark); no fill while editing (GS-120)
     if (!s.editing.local) return false;
     if (!s.editing.caret && (e.key.startsWith('Arrow') || e.key === 'F2')) return true;
-    return isClean(s) && (e.key === 'Insert' || isRowDelete(e) || isFillDown(e));
+    return isClean(s) && (e.key === 'Insert' || isRowDelete(e) || isFillDown(e) || isRowCheckKey(e));
 }
 
 /** 필터 패널이 열리는 동안 먼저 친 키는 패널이 받는다 (편집 시작 중 입력과 같음). 처리했으면 true */
@@ -244,6 +249,15 @@ function onMouseDown(s, e) {
     if (header) {
         e.preventDefault();   // 포커스는 그리드(편집 중이면 에디터)에 둔다
         startHeaderDrag(s, header, e);
+        return;
+    }
+    const rowCheck = e.target.closest('.quro-row-check');
+    if (rowCheck) {
+        // the check column (GS-116): a row's box or the header box, one call each; focus and an open editor stay
+        e.preventDefault();
+        const row = rowCheck.closest('.quro-body [role=row][data-row]');
+        if (row) enqueue(s, () => s.dotnet.invokeMethodAsync('ToggleRowCheck', rowKey(row)));
+        else if (rowCheck.closest('.quro-head')) enqueue(s, () => s.dotnet.invokeMethodAsync('ToggleAllChecks'));
         return;
     }
     if (e.target.closest('.quro-row-number, .quro-row-state')) {
@@ -573,6 +587,11 @@ async function handleKey(s, k) {
             if (isClean(s)) closeSelectEditor(s);
             // Ctrl+Insert in a tree adds a child (GS-105), otherwise right below the active row (A-15)
             if (!s.editing) await addRow(s, s.active.row, k.ctrl && isTree(s));
+            return;
+        case 'RowCheck':
+            // only with a check column; a clean select editor stays open (GS-116)
+            if (s.editing && !isClean(s)) return;
+            if (rowEl(s, s.active.row)?.querySelector(':scope > .quro-row-check')) await s.dotnet.invokeMethodAsync('ToggleRowCheck', s.active.row);
             return;
         case 'FillDown': {
             // the selected rows, or the row above and this one; once to the server (R3, GS-120)

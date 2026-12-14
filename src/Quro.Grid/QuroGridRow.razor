@@ -17,6 +17,16 @@
         <div class="quro-cell quro-row-state quro-frozen" role="gridcell" aria-colindex="@Grid.RowStateColIndex"
              data-state="@shown.State" data-badge="@shown.Badge" data-mark="@shown.Mark" title="@shown.Text" aria-label="@shown.Text"></div>
     }
+    @if (Grid.ShowCheckColumn)
+    {
+        @* screen state only (GS-116): no data-field, so it is never selected, copied or pasted. The click is received by quro-grid.js (R5) *@
+        <div class="quro-cell quro-row-check quro-frozen" role="gridcell" aria-colindex="@Grid.CheckColIndex">
+            @if (!deleted)
+            {
+                <span class="quro-check" role="checkbox" aria-checked="@(Checked ? "true" : "false")" aria-label="@Grid.Text(GridKeys.RowCheck)"></span>
+            }
+        </div>
+    }
     @for (var i = 0; i < Grid.Columns.Count; i++)
     {
         var col = Grid.Columns[i];
@@ -95,7 +105,7 @@
 </div>
 
 @code {
-    private (int Revision, int Epoch, int RowIndex, int Number, bool Locked, string? EditingField, bool PickerOpen, int Level, bool? Expanded, string? Merge, RowBadge? Badge)? _rendered;
+    private (int Revision, int Epoch, int RowIndex, int Number, bool Locked, string? EditingField, bool PickerOpen, int Level, bool? Expanded, string? Merge, RowBadge? Badge, bool Checked)? _rendered;
 
     [Parameter, EditorRequired] public QuroGrid<TItem> Grid { get; set; } = default!;
     [Parameter, EditorRequired] public int RowKey { get; set; }
@@ -114,13 +124,15 @@
     [Parameter] public string? Merge { get; set; }
     /// <summary>The app's badge (GS-115), or null. It can change without a value change, so it is in the render key.</summary>
     [Parameter] public RowBadge? Badge { get; set; }
+    /// <summary>The row's check in the check column (GS-116). Screen state, so it is in the render key.</summary>
+    [Parameter] public bool Checked { get; set; }
     [Parameter] public string? EditingField { get; set; }
     [Parameter] public bool PickerOpen { get; set; }
 
     /// <summary>행 단위 렌더 (R4): 행 리비전·편집 셀·선택 목록·위치·그리드 epoch가 바뀐 행만 다시 그린다.</summary>
     protected override bool ShouldRender()
     {
-        var now = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge);
+        var now = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge, Checked);
         if (_rendered == now)
             return false;
         _rendered = now;
@@ -128,7 +140,7 @@
     }
 
     // 첫 렌더는 ShouldRender를 거치지 않으므로 여기서 기록한다.
-    protected override void OnInitialized() => _rendered = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge);
+    protected override void OnInitialized() => _rendered = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge, Checked);
 
     private static string MarkClass(string cls, CellMark? mark) => mark?.Level switch
     {

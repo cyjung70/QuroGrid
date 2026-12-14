@@ -154,6 +154,17 @@ public partial class QuroGrid<TItem> where TItem : class
     /// </summary>
     [Parameter] public Func<object, RowBadge?>? RowBadge { get; set; }
 
+    /// <summary>
+    /// Shows a frozen check box column (GS-116, default off) after the number and state columns. Checks are screen state: they change no
+    /// value, row state or undo history (read them with <see cref="GetCheckedRowKeys"/>). A click or Ctrl+Space toggles a row, the header
+    /// box checks or clears the visible rows (the loaded rows when paged). It takes no focus and stays out of copy, paste and export.
+    /// Load clears the checks; deleted rows drop out.
+    /// </summary>
+    [Parameter] public bool ShowCheckColumn { get; set; }
+
+    /// <summary>After the user changed the row checks (GS-116). Not raised by Load.</summary>
+    [Parameter] public EventCallback<CheckedChangedArgs> OnCheckedChanged { get; set; }
+
     /// <summary>Resource key of the number column's header (GS-100). Empty header when not set.</summary>
     [Parameter] public string? RowNumberHeaderKey { get; set; }
 
@@ -293,7 +304,7 @@ public partial class QuroGrid<TItem> where TItem : class
             throw new InvalidOperationException("A tree grid needs all rows loaded: TreeKeyField and TreeParentField cannot be used with ItemsProvider (A-61).");
         BindDataSet();
         ApplyDefinition();
-        object layout = (DataSet, Localizer, Culture, FrozenColumns, CurrencyDigits, DeletedRows, EditOnSelect, ShowRowNumbers, ShowRowState, TreeKeyField, TreeParentField, TreeColumn);
+        object layout = (DataSet, Localizer, Culture, FrozenColumns, CurrencyDigits, DeletedRows, EditOnSelect, ShowRowNumbers, ShowRowState, TreeKeyField, TreeParentField, TreeColumn, ShowCheckColumn);
         if (!Equals(layout, _layoutParameters))
         {
             _layoutParameters = layout;
@@ -1319,6 +1330,8 @@ public partial class QuroGrid<TItem> where TItem : class
             var layout = size + row is { Length: > 0 } both ? both.TrimEnd(';') : null;
             if (ShowRowState)
                 layout = layout is null ? RowStateWidth : $"{layout};{RowStateWidth}";
+            if (ShowCheckColumn)
+                layout = layout is null ? RowCheckWidth : $"{layout};{RowCheckWidth}";
             if (!ShowRowNumbers)
                 return layout;
             // one variable on the root: a longer row count changes the width without redrawing any row (R4). Rows that exist,
@@ -1337,12 +1350,86 @@ public partial class QuroGrid<TItem> where TItem : class
             : string.Join(';', new[] { Width is null ? null : $"width:{Width}", Height is null ? null : $"height:{Height}" }.Where(p => p is not null));
 
     private const string RowStateWidth = "--qg-row-state-width:24px";
+    private const string RowCheckWidth = "--qg-row-check-width:28px";
 
     /// <summary>aria-colindex of a column: the number and state columns come first when shown (GS-100, GS-106).</summary>
-    internal int ColIndex(int index) => index + 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0);
+    internal int ColIndex(int index) => index + 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0) + (ShowCheckColumn ? 1 : 0);
 
     /// <summary>aria-colindex of the state column: after the number column (GS-106).</summary>
     internal int RowStateColIndex => ShowRowNumbers ? 2 : 1;
+
+    // ── Row checks (GS-116): screen state, keyed by row key. Cleared when the data set is loaded again ──
+
+    private readonly HashSet<int> _checked = [];
+    private int _checkedGeneration;
+
+    /// <summary>The checked rows in screen order (GS-116); deleted and removed rows are left out.</summary>
+    public IReadOnlyList<int> GetCheckedRowKeys()
+    {
+        PurgeChecks();
+        return (Paging ? DataSet.RowKeys : OrderedRowKeys()).Where(_checked.Contains).ToList();
+    }
+
+    /// <summary>Whether a row is checked (GS-116). Deleted rows never are.</summary>
+    internal bool IsRowChecked(int rowKey)
+    {
+        PurgeChecks();
+        return _checked.Contains(rowKey);
+    }
+
+    private void PurgeChecks()
+    {
+        if (_checkedGeneration != DataSet.Generation)
+        {
+            _checkedGeneration = DataSet.Generation;
+            _checked.Clear();
+        }
+        var existing = DataSet.RowKeys.ToHashSet();
+        _checked.RemoveWhere(k => !existing.Contains(k) || DataSet.GetState(k) == RowState.Deleted);
+    }
+
+    /// <summary>Flips a row's check (click, Ctrl+Space; one call). Returns the new state; false for a deleted or unknown row.</summary>
+    [JSInvokable]
+    public async Task<bool> ToggleRowCheck(int rowKey)
+    {
+        PurgeChecks();
+        if (!ShowCheckColumn || !DataSet.RowKeys.Contains(rowKey) || DataSet.GetState(rowKey) == RowState.Deleted)
+            return false;
+        var now = _checked.Add(rowKey) || !_checked.Remove(rowKey);
+        await OnCheckedChanged.InvokeAsync(new CheckedChangedArgs(GetCheckedRowKeys()));
+        StateHasChanged();
+        return now;
+    }
+
+    /// <summary>The header box (one call): checks every visible row, or clears them when they all are.</summary>
+    [JSInvokable]
+    public async Task ToggleAllChecks()
+    {
+        if (!ShowCheckColumn)
+            return;
+        var rows = CheckableRows();
+        if (rows.Count > 0 && rows.All(IsRowChecked))
+            _checked.ExceptWith(rows);
+        else
+            _checked.UnionWith(rows);
+        await OnCheckedChanged.InvokeAsync(new CheckedChangedArgs(GetCheckedRowKeys()));
+        StateHasChanged();
+    }
+
+    /// <summary>Rows the header box acts on: shown and not deleted (the loaded rows when paged, Q-12).</summary>
+    private List<int> CheckableRows() =>
+        (Paging ? DataSet.RowKeys : VisibleRowKeys()).Where(k => DataSet.GetState(k) != RowState.Deleted).ToList();
+
+    /// <summary>aria-checked of the header box: true, false or mixed.</summary>
+    internal string HeaderCheckState()
+    {
+        var rows = CheckableRows();
+        var count = rows.Count(IsRowChecked);
+        return count == 0 ? "false" : count == rows.Count ? "true" : "mixed";
+    }
+
+    /// <summary>aria-colindex of the check column: after the number and state columns (GS-116).</summary>
+    internal int CheckColIndex => 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0);
 
     /// <summary>The app's badge for a row (GS-115), or null. Only asked when the state column shows.</summary>
     internal RowBadge? BadgeOf(int rowKey) =>
@@ -1377,14 +1464,17 @@ public partial class QuroGrid<TItem> where TItem : class
         _ => null,
     };
 
-    /// <summary>left of a frozen cell: frozen columns start after the number and state columns (GS-100, GS-106).</summary>
-    private string FrozenLeft(int left) => (ShowRowNumbers, ShowRowState) switch
+    /// <summary>left of a frozen cell: frozen columns start after the number, state and check columns (GS-100, GS-106, GS-116).</summary>
+    private string FrozenLeft(int left)
     {
-        (true, true) => $"left:calc(var(--qg-row-number-width) + var(--qg-row-state-width) + {left}px)",
-        (true, false) => $"left:calc(var(--qg-row-number-width) + {left}px)",
-        (false, true) => $"left:calc(var(--qg-row-state-width) + {left}px)",
-        _ => $"left:{left}px",
-    };
+        var gutters = new[]
+        {
+            ShowRowNumbers ? "var(--qg-row-number-width)" : null,
+            ShowRowState ? "var(--qg-row-state-width)" : null,
+            ShowCheckColumn ? "var(--qg-row-check-width)" : null,
+        }.OfType<string>().ToList();
+        return gutters.Count == 0 ? $"left:{left}px" : $"left:calc({string.Join(" + ", gutters)} + {left}px)";
+    }
 
     // ── 컬럼 리사이즈 (GS-053, Addendum A-23): 드래그는 JS가, 끝날 때 1회 호출 (R1) ──
 
