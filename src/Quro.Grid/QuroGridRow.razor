@@ -1,108 +1,121 @@
 @typeparam TItem where TItem : class
 
-@{
-    var deleted = Grid.DataSet.GetState(RowKey) == RowState.Deleted;
+@if (RowKey == QuroGrid<TItem>.InputRowKey)
+{
+    @* The input row (GS-119): not a data set row. Typing a value in one of its cells makes a real row and a new input row.
+       Out of saving, totals, validation, copy and export *@
+    <div class="quro-row quro-input-row" role="row" data-row="@RowKey" aria-rowindex="@(RowIndex + Grid.HeaderRows + 1)">
+        @if (Grid.ShowRowNumbers)
+        {
+            <div class="quro-cell quro-row-number quro-frozen" role="rowheader" aria-colindex="1"></div>
+        }
+        @if (Grid.ShowRowState)
+        {
+            <div class="quro-cell quro-row-state quro-frozen" role="gridcell" aria-colindex="@Grid.RowStateColIndex"></div>
+        }
+        @if (Grid.ShowCheckColumn)
+        {
+            <div class="quro-cell quro-row-check quro-frozen" role="gridcell" aria-colindex="@Grid.CheckColIndex"></div>
+        }
+        @{ var hint = Grid.InputHintColumn(); }
+        @for (var i = 0; i < Grid.Columns.Count; i++)
+        {
+            var col = Grid.Columns[i];
+            var editable = QuroGrid<TItem>.InputEditable(col);
+            <div class="@(Grid.CellClass(i, "quro-body-cell") + Grid.AlignClass(col))" style="@Grid.CellStyle(i)" role="gridcell"
+                 aria-colindex="@Grid.ColIndex(i)" data-field="@col.Field" data-type="@Grid.TypeAttribute(col)" data-copy="" data-edit=""
+                 data-mask="@(Grid.EditOnSelect ? col.Mask : null)" aria-readonly="@(editable ? null : "true")">
+                @if (EditingField == col.Field)
+                {
+                    @EditorOf(col, "")
+                }
+                else if (col == hint)
+                {
+                    <span class="quro-input-hint">@Grid.Text(Grid.NewRowPlaceholderKey!)</span>
+                }
+            </div>
+        }
+    </div>
 }
-<div class="@("quro-row" + (deleted ? " quro-deleted" : "") + (Locked ? " quro-row-readonly" : ""))" role="row" data-row="@RowKey" aria-rowindex="@(RowIndex + Grid.HeaderRows + 1)"
-     aria-level="@(Level > 0 ? Level : null)" aria-expanded="@(Expanded is { } open ? (open ? "true" : "false") : null)">
-    @if (Grid.ShowRowNumbers)
-    {
-        @* display only (GS-100): no data-field, so quro-grid.js never selects, copies or moves onto it *@
-        <div class="quro-cell quro-row-number quro-frozen" role="rowheader" aria-colindex="1">@Number</div>
-    }
-    @if (Grid.ShowRowState)
-    {
-        @* display only (GS-106): no data-field, so quro-grid.js never selects, copies or moves onto it. The symbol comes from CSS *@
-        var shown = Grid.RowStateCell(RowKey, Badge);
-        <div class="quro-cell quro-row-state quro-frozen" role="gridcell" aria-colindex="@Grid.RowStateColIndex"
-             data-state="@shown.State" data-badge="@shown.Badge" data-mark="@shown.Mark" title="@shown.Text" aria-label="@shown.Text"></div>
-    }
-    @if (Grid.ShowCheckColumn)
-    {
-        @* screen state only (GS-116): no data-field, so it is never selected, copied or pasted. The click is received by quro-grid.js (R5) *@
-        <div class="quro-cell quro-row-check quro-frozen" role="gridcell" aria-colindex="@Grid.CheckColIndex">
-            @if (!deleted)
-            {
-                <span class="quro-check" role="checkbox" aria-checked="@(Checked ? "true" : "false")" aria-label="@Grid.Text(GridKeys.RowCheck)"></span>
-            }
-        </div>
-    }
-    @for (var i = 0; i < Grid.Columns.Count; i++)
-    {
-        var col = Grid.Columns[i];
-        var mark = Grid.Mark(RowKey, col);
-        var treeCell = Level > 0 && Grid.IsTreeCell(col);
-        var buttonOff = Grid.ButtonDisabled(RowKey, col);
-        <div class="@(MarkClass(Grid.CellClass(i, "quro-body-cell"), mark) + Grid.ToneClass(RowKey, col) + Grid.AlignClass(col) + Grid.MergeClass(Merge, i) + (treeCell ? " quro-tree-cell" : "") + (buttonOff ? " quro-button-disabled" : "") + (Grid.RequiredEmpty(RowKey, col) ? " quro-required" : ""))"
-             style="@(Grid.CellStyle(i) + (treeCell ? $";--qg-tree-level:{Level - 1}" : ""))" role="gridcell"
-             aria-colindex="@Grid.ColIndex(i)" data-field="@col.Field" data-type="@Grid.TypeAttribute(col)"
-             data-copy="@Grid.CopyText(RowKey, col)" data-edit="@Grid.EditAttribute(RowKey, col)" data-mask="@(Grid.EditOnSelect ? col.Mask : null)"
-             aria-readonly="@(Grid.CellReadOnly(RowKey, col) ? "true" : null)"
-             aria-invalid="@(mark?.Level == CellMarkLevel.Error ? "true" : null)" aria-disabled="@(buttonOff ? "true" : null)"
-             title="@(mark is null ? null : Grid.Text(mark.MessageKey))">
-            @if (treeCell && Expanded is not null && EditingField != col.Field)
-            {
-                @* the glyph comes from CSS: quro-grid.js reads the cell text for editors and copy (GS-104). The click is received on the grid (R5) *@
-                <span class="quro-tree-toggle" aria-hidden="true"></span>
-            }
-            @if (EditingField == col.Field)
-            {
-                @* 키 입력은 브라우저에서만 처리한다 (R2). 값은 quro-grid.js가 셀 이탈 시 CommitEdit로 1회 보낸다. *@
-                <input class="quro-editor" value="@Grid.EditText(RowKey, col)" data-mask="@col.Mask" />
-                @if (PickerOpen)
+else
+{
+    var deleted = Grid.DataSet.GetState(RowKey) == RowState.Deleted;
+    <div class="@("quro-row" + (deleted ? " quro-deleted" : "") + (Locked ? " quro-row-readonly" : ""))" role="row" data-row="@RowKey" aria-rowindex="@(RowIndex + Grid.HeaderRows + 1)"
+         aria-level="@(Level > 0 ? Level : null)" aria-expanded="@(Expanded is { } open ? (open ? "true" : "false") : null)">
+        @if (Grid.ShowRowNumbers)
+        {
+            @* display only (GS-100): no data-field, so quro-grid.js never selects, copies or moves onto it *@
+            <div class="quro-cell quro-row-number quro-frozen" role="rowheader" aria-colindex="1">@Number</div>
+        }
+        @if (Grid.ShowRowState)
+        {
+            @* display only (GS-106): no data-field, so quro-grid.js never selects, copies or moves onto it. The symbol comes from CSS *@
+            var shown = Grid.RowStateCell(RowKey, Badge);
+            <div class="quro-cell quro-row-state quro-frozen" role="gridcell" aria-colindex="@Grid.RowStateColIndex"
+                 data-state="@shown.State" data-badge="@shown.Badge" data-mark="@shown.Mark" title="@shown.Text" aria-label="@shown.Text"></div>
+        }
+        @if (Grid.ShowCheckColumn)
+        {
+            @* screen state only (GS-116): no data-field, so it is never selected, copied or pasted. The click is received by quro-grid.js (R5) *@
+            <div class="quro-cell quro-row-check quro-frozen" role="gridcell" aria-colindex="@Grid.CheckColIndex">
+                @if (!deleted)
                 {
-                    @* 선택 목록 (Addendum A-17): 고르면 바로 확정. 편집 중인 셀 하나에만 있다. *@
-                    <div class="quro-picker">
-                        @if (col.Type == CellType.Date)
-                        {
-                            @* 달력은 quro-grid.js가 그린다 (A-67). 달을 넘기는 동안 서버 호출이 없고, 고른 날짜만 PickDate로 1회 *@
-                            <div class="quro-calendar" data-iso="@Grid.PickerIso" data-culture="@Grid.EffectiveCulture.Name"
-                                 data-firstday="@((int)Grid.EffectiveCulture.DateTimeFormat.FirstDayOfWeek)"></div>
-                        }
-                        else
-                        {
-                            @* 현재 값은 선택 표시만. 같은 항목을 다시 골라도 확정된다. 항목 클릭은 quro-grid.js가 받아 PickOption으로 1회 (R5) *@
-                            var selected = Grid.PickerIndex(col);
-                            var options = Grid.OptionsOf(col, RowKey) ?? [];
-                            <ul class="quro-options" role="listbox">
-                                @for (var o = 0; o < options.Count; o++)
-                                {
-                                    <li class="quro-option" role="option" data-index="@o" aria-selected="@(o == selected ? "true" : null)">@options[o].Text</li>
-                                }
-                            </ul>
-                        }
-                    </div>
+                    <span class="quro-check" role="checkbox" aria-checked="@(Checked ? "true" : "false")" aria-label="@Grid.Text(GridKeys.RowCheck)"></span>
                 }
-            }
-            else if (col.Type == CellType.Check)
-            {
-                <span class="quro-check" role="checkbox" aria-checked="@(Grid.IsChecked(RowKey, col) ? "true" : "false")"></span>
-            }
-            else if (col.Type == CellType.Image)
-            {
-                @if (Grid.ImageUrl(RowKey, col) is { } url)
+            </div>
+        }
+        @for (var i = 0; i < Grid.Columns.Count; i++)
+        {
+            var col = Grid.Columns[i];
+            var mark = Grid.Mark(RowKey, col);
+            var treeCell = Level > 0 && Grid.IsTreeCell(col);
+            var buttonOff = Grid.ButtonDisabled(RowKey, col);
+            <div class="@(MarkClass(Grid.CellClass(i, "quro-body-cell"), mark) + Grid.ToneClass(RowKey, col) + Grid.AlignClass(col) + Grid.MergeClass(Merge, i) + (treeCell ? " quro-tree-cell" : "") + (buttonOff ? " quro-button-disabled" : "") + (Grid.RequiredEmpty(RowKey, col) ? " quro-required" : ""))"
+                 style="@(Grid.CellStyle(i) + (treeCell ? $";--qg-tree-level:{Level - 1}" : ""))" role="gridcell"
+                 aria-colindex="@Grid.ColIndex(i)" data-field="@col.Field" data-type="@Grid.TypeAttribute(col)"
+                 data-copy="@Grid.CopyText(RowKey, col)" data-edit="@Grid.EditAttribute(RowKey, col)" data-mask="@(Grid.EditOnSelect ? col.Mask : null)"
+                 aria-readonly="@(Grid.CellReadOnly(RowKey, col) ? "true" : null)"
+                 aria-invalid="@(mark?.Level == CellMarkLevel.Error ? "true" : null)" aria-disabled="@(buttonOff ? "true" : null)"
+                 title="@(mark is null ? null : Grid.Text(mark.MessageKey))">
+                @if (treeCell && Expanded is not null && EditingField != col.Field)
                 {
-                    @* the click is received by quro-grid.js on the grid (R5) and sent once as ClickCell *@
-                    <img class="quro-image" src="@url" alt="@Grid.ImageAlt(RowKey, col)" />
+                    @* the glyph comes from CSS: quro-grid.js reads the cell text for editors and copy (GS-104). The click is received on the grid (R5) *@
+                    <span class="quro-tree-toggle" aria-hidden="true"></span>
                 }
-            }
-            else if (col.Type == CellType.Link && Grid.LinkHref(RowKey, col) is { } href)
-            {
-                @* a real link (A-81): the browser and Blazor navigate without a server call, and the grid's link
-                   check asks about unsaved changes (A-20). Out of the Tab order; a drag selects cells, not the link *@
-                <a class="quro-link" href="@href" tabindex="-1" draggable="false">@Grid.DisplayText(RowKey, col)</a>
-            }
-            else if (col.Type == CellType.Button)
-            {
-                <span class="quro-button" role="button" aria-disabled="@(buttonOff ? "true" : null)">@Grid.Text(col.TextKey ?? "")</span>
-            }
-            else
-            {
-                @Grid.DisplayText(RowKey, col)
-            }
-        </div>
-    }
-</div>
+                @if (EditingField == col.Field)
+                {
+                    @EditorOf(col, Grid.EditText(RowKey, col))
+                }
+                else if (col.Type == CellType.Check)
+                {
+                    <span class="quro-check" role="checkbox" aria-checked="@(Grid.IsChecked(RowKey, col) ? "true" : "false")"></span>
+                }
+                else if (col.Type == CellType.Image)
+                {
+                    @if (Grid.ImageUrl(RowKey, col) is { } url)
+                    {
+                        @* the click is received by quro-grid.js on the grid (R5) and sent once as ClickCell *@
+                        <img class="quro-image" src="@url" alt="@Grid.ImageAlt(RowKey, col)" />
+                    }
+                }
+                else if (col.Type == CellType.Link && Grid.LinkHref(RowKey, col) is { } href)
+                {
+                    @* a real link (A-81): the browser and Blazor navigate without a server call, and the grid's link
+                       check asks about unsaved changes (A-20). Out of the Tab order; a drag selects cells, not the link *@
+                    <a class="quro-link" href="@href" tabindex="-1" draggable="false">@Grid.DisplayText(RowKey, col)</a>
+                }
+                else if (col.Type == CellType.Button)
+                {
+                    <span class="quro-button" role="button" aria-disabled="@(buttonOff ? "true" : null)">@Grid.Text(col.TextKey ?? "")</span>
+                }
+                else
+                {
+                    @Grid.DisplayText(RowKey, col)
+                }
+            </div>
+        }
+    </div>
+}
 
 @code {
     private (int Revision, int Epoch, int RowIndex, int Number, bool Locked, string? EditingField, bool PickerOpen, int Level, bool? Expanded, string? Merge, RowBadge? Badge, bool Checked)? _rendered;
@@ -141,6 +154,37 @@
 
     // 첫 렌더는 ShouldRender를 거치지 않으므로 여기서 기록한다.
     protected override void OnInitialized() => _rendered = (Revision, Epoch, RowIndex, Number, Locked, EditingField, PickerOpen, Level, Expanded, Merge, Badge, Checked);
+
+    /// <summary>The open editor of a cell and its picker (Date calendar, Combo list), A-17. One cell at a time.</summary>
+    private RenderFragment EditorOf(QuroColumn col, string text) =>
+        @<text>
+                    @* 키 입력은 브라우저에서만 처리한다 (R2). 값은 quro-grid.js가 셀 이탈 시 CommitEdit로 1회 보낸다. *@
+                    <input class="quro-editor" value="@text" data-mask="@col.Mask" />
+                    @if (PickerOpen)
+                    {
+                        @* 선택 목록 (Addendum A-17): 고르면 바로 확정. 편집 중인 셀 하나에만 있다. *@
+                        <div class="quro-picker">
+                            @if (col.Type == CellType.Date)
+                            {
+                                @* 달력은 quro-grid.js가 그린다 (A-67). 달을 넘기는 동안 서버 호출이 없고, 고른 날짜만 PickDate로 1회 *@
+                                <div class="quro-calendar" data-iso="@Grid.PickerIso" data-culture="@Grid.EffectiveCulture.Name"
+                                     data-firstday="@((int)Grid.EffectiveCulture.DateTimeFormat.FirstDayOfWeek)"></div>
+                            }
+                            else
+                            {
+                                @* 현재 값은 선택 표시만. 같은 항목을 다시 골라도 확정된다. 항목 클릭은 quro-grid.js가 받아 PickOption으로 1회 (R5) *@
+                                var selected = Grid.PickerIndex(col);
+                                var options = Grid.OptionsOf(col, RowKey) ?? [];
+                                <ul class="quro-options" role="listbox">
+                                    @for (var o = 0; o < options.Count; o++)
+                                    {
+                                        <li class="quro-option" role="option" data-index="@o" aria-selected="@(o == selected ? "true" : null)">@options[o].Text</li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+        </text>;
 
     private static string MarkClass(string cls, CellMark? mark) => mark?.Level switch
     {

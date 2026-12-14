@@ -233,6 +233,16 @@
     text-align: center;
 }
 
+/* Input row (NewRowPlaceholderKey, GS-119): a hint in its first editable cell, a dashed line above it */
+.quro-input-row > .quro-cell {
+    border-top: 1px dashed var(--qg-border);
+}
+
+.quro-input-hint {
+    color: var(--qg-label);
+    font-style: italic;
+}
+
 /* Row badges (RowBadge, GS-115): the app's level picks the icon and color, in place of the edit state */
 .quro-row-state[data-badge] { font-weight: 700; }
 .quro-row-state[data-badge=info] { color: var(--qg-active); }

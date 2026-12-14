@@ -1,0 +1,65 @@
+@page "/review"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Quro.Grid
+@using Quro.Grid.Data
+@using Quro.Grid.Sample.Data
+
+<PageTitle>@L["sample.review.title"]</PageTitle>
+
+<h1>@L["sample.review.title"]</h1>
+
+@* A review grid (GS-114..GS-118, GS-121): required empty cells, row badges and marks, a check column, buttons enabled per row,
+   length and decimal limits, a fixed footer and editable header marks. Short on purpose so the body scrolls under the footer *@
+    <QuroGrid TItem="SampleProduct" DataSet="_products" Localizer="L" Culture="En" ShowRowState="true" ShowCheckColumn="true"
+              ShowFooter="true" ShowEditMark="true" Height="180px" ColumnLines="Lines" RowBadge="Badge"
+              OnCheckedChanged="(CheckedChangedArgs e) => _checked = e.CheckedRowKeys.Count"
+              OnCellButtonClick="(CellButtonClickArgs<SampleProduct> e) => _opened = e.Item.Name">
+        <QuroColumn Field="Name" HeaderKey="sample.cells.name" Width="120" Required="true" />
+        <QuroColumn Field="Kind" HeaderKey="sample.editselect.kind" Width="80" />
+        <QuroColumn Field="Qty" HeaderKey="sample.editselect.qty" Type="CellType.Number" Format="N2" Width="100" Aggregate="Aggregate.Sum" />
+        <QuroColumn Field="Note" HeaderKey="sample.rownum.note" Width="120" ReadOnly="true" />
+        <QuroColumn Field="Open" HeaderKey="sample.rowlock.go" Type="CellType.Button" TextKey="sample.rowlock.go" Width="80"
+                    ButtonEnabled="item => ((SampleProduct)item).Active" />
+    </QuroGrid>
+
+<p>
+    <button type="button" data-testid="mark" @onclick="MarkFirst">@L["sample.review.mark"]</button>
+    <button type="button" data-testid="validate" @onclick="() => _errors = _products.Validate().Errors.Count">@L["sample.review.validate"]</button>
+    <span data-testid="checked">@_checked</span>
+    <span data-testid="opened">@_opened</span>
+    <span data-testid="errors">@_errors</span>
+</p>
+
+@code {
+    private static readonly SampleLocalizer L = new();
+    private static readonly CultureInfo En = new("en-US", useUserOverride: false);
+    private readonly QuroDataSet<SampleProduct> _products = new() { AutoMarkErrors = true };
+    private int _checked;
+    private string? _opened;
+    private int _errors;
+
+    [SupplyParameterFromQuery(Name = "lines")] public string? LinesQuery { get; set; }
+    private bool Lines => LinesQuery != "off";
+
+    protected override void OnInitialized()
+    {
+        _products.Load(
+        [
+            new SampleProduct { Id = 1, Name = "Cherry", Kind = "F", Qty = 10m, Active = true, Note = "ok" },
+            new SampleProduct { Id = 2, Name = null, Kind = "V", Qty = 20m, Active = false, Note = "check" },
+            new SampleProduct { Id = 3, Name = "Banana", Kind = "F", Qty = 30m, Active = true },
+            new SampleProduct { Id = 4, Name = "Date", Kind = "F", Qty = 40m, Active = true },
+            new SampleProduct { Id = 5, Name = "Elder", Kind = "F", Qty = 50m, Active = true },
+            new SampleProduct { Id = 6, Name = "Fig", Kind = "F", Qty = 60m, Active = true },
+        ]);
+        _products.SetColumn(_products.GetColumn("Kind") with { MaxLength = 3 });
+        _products.SetColumn(_products.GetColumn("Qty") with { Scale = 2 });
+    }
+
+    private static RowBadge? Badge(object item) =>
+        ((SampleProduct)item).Note == "check" ? new RowBadge(RowBadgeLevel.Warning, "sample.review.badge") : null;
+
+    private void MarkFirst() =>
+        _products.SetRowMark(_products.RowKeys[0], new CellMark(CellMarkLevel.Error, "sample.review.rowmark"));
+}

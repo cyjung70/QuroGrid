@@ -7,7 +7,7 @@ public partial class QuroGrid<TItem>
 {
     /// <summary>The row's Combo list. A linked combo lists the codes of the row's parent value.</summary>
     internal IReadOnlyList<ComboOption>? OptionsOf(QuroColumn col, int rowKey) =>
-        col.ListFor(col.ParentField is { } parent ? DataSet.GetValue(rowKey, parent) : null);
+        col.ListFor(col.ParentField is { } parent && rowKey != InputRowKey ? DataSet.GetValue(rowKey, parent) : null);   // the input row has no parent value (GS-119)
 
     /// <summary>Every code of the column (header filter values, export, texts without a row).</summary>
     private static IReadOnlyList<ComboOption>? AllOptions(QuroColumn col) => col.ListFor(null, all: true);

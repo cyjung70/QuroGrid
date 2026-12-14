@@ -1,0 +1,209 @@
+@inherits GridTestContext
+
+@code {
+    // GS-119: input row (A-88, QuroERP request G8). With NewRowPlaceholderKey the grid draws an input row (row key 0) under the last row.
+    // It is not a data set row: out of saving, totals, validation, HasChanges, copy and export. Committing a value in any of its editable
+    // cells adds a real row the way AddRow does (OnRowAdding, OnRowAdded), sets the value and leaves a new input row. A blank value or Esc
+    // makes nothing. Paste on it adds rows. No input row on paged, tree or grouped grids.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public decimal Qty { get; set; }
+        public string? Unit { get; set; }
+    }
+
+    private static readonly ComboOption[] Units = [new("EA", "Each"), new("BOX", "Box")];
+
+    private readonly List<string> _events = [];
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Name = "Apple", Qty = 2 }]);
+        return ds;
+    }
+
+    private void Adding(RowAddingArgs<Line> e)
+    {
+        _events.Add("adding");
+        e.Item.Id = 99;
+    }
+
+    private void Added(RowAddedArgs<Line> e) => _events.Add("added");
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, string? hint = "po.line.add", bool cancel = false) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" NewRowPlaceholderKey="@hint" ShowFooter="true" ShowRowNumbers="true"
+                                          Culture="CultureInfo.InvariantCulture"
+                                          OnRowAdding="(RowAddingArgs<Line> e) => Adding(e)" OnRowAdded="(RowAddedArgs<Line> e) => Added(e)"
+                                          OnCellValueChanging="(CellValueChangingArgs<Line> e) => e.Cancel = cancel">
+                                   <QuroColumn Field="Id" HeaderKey="line.id" ReadOnly="true" />
+                                   <QuroColumn Field="Name" HeaderKey="line.name" />
+                                   <QuroColumn Field="Qty" HeaderKey="line.qty" Type="CellType.Number" Aggregate="Aggregate.Sum" />
+                                   <QuroColumn Field="Unit" HeaderKey="line.unit" Type="CellType.Combo" Options="Units" />
+                               </QuroGrid>);
+
+    private static AngleSharp.Dom.IElement InputRow(IRenderedComponent<QuroGrid<Line>> cut) => cut.Find(".quro-body [role=row][data-row='0']");
+
+    [Fact]
+    public void GS_119_Default_NoInputRow()
+    {
+        var cut = RenderGrid(Lines(), hint: null);
+
+        Assert.Empty(cut.FindAll("[data-row='0']"));
+    }
+
+    [Fact]
+    public void GS_119_InputRow_AfterLastRow_HintInFirstEditableCell()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        var rows = cut.FindAll(".quro-body [role=row]");
+        Assert.Equal(["1", "0"], rows.Select(r => r.GetAttribute("data-row")));
+        var row = InputRow(cut);
+        Assert.Contains("quro-input-row", row.ClassName);
+        Assert.Equal("po.line.add", row.QuerySelector("[data-field=Name] .quro-input-hint")!.TextContent);
+        Assert.Null(row.QuerySelector("[data-field=Id] .quro-input-hint"));
+        Assert.Equal("true", row.QuerySelector("[data-field=Id]")!.GetAttribute("aria-readonly"));
+        Assert.Null(row.QuerySelector("[data-field=Qty]")!.GetAttribute("aria-readonly"));
+        Assert.Equal("", row.QuerySelector("[data-field=Name]")!.GetAttribute("data-copy"));   // the hint is not copied
+        Assert.Equal("", row.QuerySelector(".quro-row-number")!.TextContent);
+        Assert.Equal("4", cut.Find("[role=grid]").GetAttribute("aria-rowcount"));   // header, row, input row, footer
+        Assert.Equal("3", row.GetAttribute("aria-rowindex"));
+        Assert.Equal("2", cut.Find("[data-footer-field=Qty]").TextContent);
+        Assert.False(ds.HasChanges);
+        Assert.Single(ds.RowKeys);
+    }
+
+    [Fact]
+    public async Task GS_119_Commit_AddsRow_NewInputRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.BeginEdit(0, "Qty")));
+        Assert.NotNull(InputRow(cut).QuerySelector("[data-field=Qty] .quro-editor"));
+
+        var key = await cut.InvokeAsync(() => cut.Instance.CommitNewRow("Qty", "5"));
+
+        Assert.NotNull(key);
+        Assert.NotEqual(0, key);
+        Assert.Equal([ds.RowKeys[0], key!.Value], ds.RowKeys);
+        Assert.Equal(5m, ds.GetValue(key.Value, "Qty"));
+        Assert.Equal(99, ds.GetValue(key.Value, "Id"));
+        Assert.Equal(RowState.Inserted, ds.GetState(key.Value));
+        Assert.Equal(["adding", "added"], _events);
+        Assert.Equal(["1", key.Value.ToString(), "0"], cut.FindAll(".quro-body [role=row]").Select(r => r.GetAttribute("data-row")));
+        Assert.Null(InputRow(cut).QuerySelector(".quro-editor"));
+        Assert.Equal("7", cut.Find("[data-footer-field=Qty]").TextContent);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.Undo()));   // one step: the added row goes
+        Assert.Single(ds.RowKeys);
+    }
+
+    [Fact]
+    public async Task GS_119_Blank_NothingCreated()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        await cut.InvokeAsync(() => cut.Instance.BeginEdit(0, "Name"));
+
+        Assert.Equal(0, await cut.InvokeAsync(() => cut.Instance.CommitNewRow("Name", "  ")));
+
+        Assert.Single(ds.RowKeys);
+        Assert.Empty(_events);
+        Assert.False(ds.CanUndo);
+        Assert.Null(InputRow(cut).QuerySelector(".quro-editor"));
+    }
+
+    [Fact]
+    public async Task GS_119_Unreadable_KeepsEditing()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        await cut.InvokeAsync(() => cut.Instance.BeginEdit(0, "Qty"));
+
+        Assert.Null(await cut.InvokeAsync(() => cut.Instance.CommitNewRow("Qty", "abc")));
+
+        Assert.Single(ds.RowKeys);
+        Assert.NotNull(InputRow(cut).QuerySelector("[data-field=Qty] .quro-editor"));
+    }
+
+    [Fact]
+    public async Task GS_119_ValueCancelled_NoRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, cancel: true);
+        await cut.InvokeAsync(() => cut.Instance.BeginEdit(0, "Name"));
+
+        Assert.Null(await cut.InvokeAsync(() => cut.Instance.CommitNewRow("Name", "Pear")));
+
+        Assert.Single(ds.RowKeys);
+        Assert.False(ds.HasChanges);
+    }
+
+    [Fact]
+    public async Task GS_119_ReadOnlyCell_NoEditor()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.BeginEdit(0, "Id")));
+        Assert.Null(await cut.InvokeAsync(() => cut.Instance.CommitNewRow("Id", "3")));
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.CommitEdit(0, "Id", "3")));
+    }
+
+    [Fact]
+    public async Task GS_119_ComboPick_AddsRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.OpenPicker(0, "Unit", "")));
+        Assert.Equal(2, InputRow(cut).QuerySelectorAll(".quro-option").Length);
+        await cut.InvokeAsync(() => cut.Instance.PickOption(1));
+
+        Assert.Equal(2, ds.RowKeys.Count);
+        Assert.Equal("BOX", ds.GetValue(ds.RowKeys[1], "Unit"));
+    }
+
+    [Fact]
+    public async Task GS_119_Paste_OnInputRow_AddsRows()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.Paste(0, "Name", [["Pear", "3"], ["Kiwi", "4"]])));
+
+        Assert.Equal(3, ds.RowKeys.Count);
+        Assert.Equal(["Apple", "Pear", "Kiwi"], ds.RowKeys.Select(k => (string?)ds.GetValue(k, "Name")));
+        Assert.Single(cut.FindAll("[data-row='0']"));
+    }
+
+    [Fact]
+    public async Task GS_119_RowKeysAndDeletion_IgnoreInputRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.Equal(0, await cut.InvokeAsync(() => cut.Instance.DeleteRows([0])));
+        var added = await cut.InvokeAsync(() => cut.Instance.AddRow(0));   // Insert on the input row adds at the end
+        Assert.Equal(added, ds.RowKeys[^1]);
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.ClickButton(0, "Name")));
+        await cut.InvokeAsync(() => cut.Instance.SelectionChanged(0));
+        Assert.Equal(ds.RowKeys[0], ds.CurrentRowKey);
+    }
+
+    [Fact]
+    public void GS_119_Grouped_NoInputRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        cut.InvokeAsync(() => cut.Instance.SetGroupBy(["Name"]));
+
+        Assert.Empty(cut.FindAll("[data-row='0']"));
+    }
+}

@@ -864,6 +864,7 @@ async function commit(s, byKey = false) {
         closeSelectEditor(s);
         return true;
     }
+    if (row === INPUT_ROW) return commitNewRow(s, field, input, byKey);
     if (!(await s.dotnet.invokeMethodAsync('CommitEdit', row, field, input.value))) {
         input.focus();   // 해석 실패·OnCellValueChanging 취소·0건·팝업 취소: 편집 유지
         if (byKey) reclaimFocus(s, input);
@@ -873,6 +874,28 @@ async function commit(s, byKey = false) {
     s.editing = null;
     s.root.focus({ preventScroll: true });
     if (byKey) reclaimFocus(s, s.root);
+    return true;
+}
+
+/** Row key of the input row (GS-119): data set rows never have 0 */
+const INPUT_ROW = 0;
+
+/**
+ * Leaving a cell of the input row (GS-119): once to the server. A value adds a row, and the active cell moves to the same column of
+ * that row, so Enter and Tab go on from there (Enter down reaches the new input row). A blank value adds nothing.
+ */
+async function commitNewRow(s, field, input, byKey) {
+    const key = await s.dotnet.invokeMethodAsync('CommitNewRow', field, input.value);
+    if (key === null) {
+        input.focus();   // unreadable, no code found or cancelled: keep editing
+        if (byKey) reclaimFocus(s, input);
+        return false;
+    }
+    closeSelectEditor(s);
+    s.editing = null;
+    s.root.focus({ preventScroll: true });
+    if (byKey) reclaimFocus(s, s.root);
+    if (key !== 0 && await waitFor(() => rowEl(s, key))) activate(s, key, field);
     return true;
 }
 

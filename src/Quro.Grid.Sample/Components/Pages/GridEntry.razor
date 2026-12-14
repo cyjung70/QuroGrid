@@ -1,0 +1,35 @@
+@page "/entry"
+@rendermode InteractiveServer
+@using System.Globalization
+@using Quro.Grid
+@using Quro.Grid.Data
+@using Quro.Grid.Sample.Data
+
+<PageTitle>@L["sample.entry.title"]</PageTitle>
+
+<h1>@L["sample.entry.title"]</h1>
+
+@* An order entry grid (GS-119, GS-120): an input row under the last row, Enter moves down, Ctrl+D copies from the row above *@
+<QuroGrid TItem="SampleProduct" DataSet="_products" Localizer="L" Culture="En" ShowRowNumbers="true" ShowFooter="true"
+          NewRowPlaceholderKey="sample.entry.add" EnterDirection="EnterDirection.Down" OnRowAdding="Adding">
+    <QuroColumn Field="Id" HeaderKey="sample.rownum.no" Width="60" ReadOnly="true" />
+    <QuroColumn Field="Name" HeaderKey="sample.cells.name" Width="120" />
+    <QuroColumn Field="Qty" HeaderKey="sample.editselect.qty" Type="CellType.Number" Format="N0" Width="100" Aggregate="Aggregate.Sum" />
+    <QuroColumn Field="Note" HeaderKey="sample.rownum.note" Width="120" />
+</QuroGrid>
+
+@code {
+    private static readonly SampleLocalizer L = new();
+    private static readonly CultureInfo En = new("en-US", useUserOverride: false);
+    private readonly QuroDataSet<SampleProduct> _products = new();
+    private int _next = 3;
+
+    protected override void OnInitialized() =>
+        _products.Load(
+        [
+            new SampleProduct { Id = 1, Name = "Cherry", Qty = 10m },
+            new SampleProduct { Id = 2, Name = "Apple", Qty = 20m },
+        ]);
+
+    private void Adding(RowAddingArgs<SampleProduct> e) => e.Item.Id = _next++;
+}

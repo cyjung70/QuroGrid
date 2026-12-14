@@ -225,6 +225,13 @@
                         </div>
                     }
                 }
+                @if (InputRowShown)
+                {
+                    @* the input row (GS-119): typing a value in it adds a row *@
+                    <QuroGridRow @key="InputRowKey" TItem="TItem" Grid="this" RowKey="InputRowKey" RowIndex="body.Count" Epoch="_epoch"
+                                 EditingField="@(_editing?.RowKey == InputRowKey ? _editing.Value.Field : null)"
+                                 PickerOpen="IsPickerOpen(InputRowKey)" />
+                }
             }
         </div>
 
