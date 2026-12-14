@@ -123,6 +123,13 @@ public sealed class QuroColumn : ComponentBase, IDisposable
     [Parameter] public string? TextKey { get; set; }
 
     /// <summary>
+    /// Whether a <see cref="CellType.Button"/> cell works on a row (A-85; argument = row item). When it returns false the cell is
+    /// aria-disabled and dimmed, and a click, Enter or Space raises no OnCellButtonClick. Null enables every row. Asked when the
+    /// row is drawn, so it follows the row's values. Button columns only.
+    /// </summary>
+    [Parameter] public Func<object, bool>? ButtonEnabled { get; set; }
+
+    /// <summary>
     /// Display-only value from the row item (A-59). The grid doesn't evaluate expressions; the app gives the function.
     /// The column is read-only and not saved, and <see cref="Field"/> is only an identifier. Header filter, sort,
     /// grouping and export are off; the footer Sum adds the computed values.
@@ -166,6 +173,7 @@ public sealed class QuroColumn : ComponentBase, IDisposable
         CheckCodeSource();
         CheckMask();
         CheckHref();
+        CheckButtonEnabled();
         BindCodes(OptionsSource);
         Host.AddColumn(this);
     }
@@ -175,12 +183,13 @@ public sealed class QuroColumn : ComponentBase, IDisposable
     {
         object now = (Field, HeaderKey, Type, Format, ReadOnly, Width, Aggregate, CurrencyField, Required, Min, Max,
             (Lookup, Options, CheckedValue, UncheckedValue, TextKey), (NewRowOnly, Filterable, Sortable, Groupable),
-            (Compute, CellStyle, Align, VAlign, MergeRepeated), (OptionsSource, ValueField, TextField, FilterField, ParentField), (Mask, Href));
+            (Compute, CellStyle, Align, VAlign, MergeRepeated), (OptionsSource, ValueField, TextField, FilterField, ParentField), (Mask, Href, ButtonEnabled));
         if (_rendered is not null && !Equals(now, _rendered))
         {
             CheckCodeSource();
             CheckMask();
             CheckHref();
+            CheckButtonEnabled();
             BindCodes(OptionsSource);
             _lists = null;
             Host?.ColumnChanged(this);
@@ -195,6 +204,12 @@ public sealed class QuroColumn : ComponentBase, IDisposable
         if (Type != CellType.Mask && Mask is not null)
             throw new ArgumentException($"QuroColumn '{Field}': Mask는 Type이 Mask인 컬럼에만 씁니다.", nameof(Mask));
         ParsedMask = Mask is null ? null : QuroMask.Parse(Mask, nameof(Mask));
+    }
+
+    private void CheckButtonEnabled()
+    {
+        if (Type != CellType.Button && ButtonEnabled is not null)
+            throw new ArgumentException($"QuroColumn '{Field}': ButtonEnabled는 Type이 Button인 컬럼에만 씁니다.", nameof(ButtonEnabled));
     }
 
     private void CheckHref()

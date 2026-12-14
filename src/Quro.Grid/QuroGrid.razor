@@ -36,6 +36,7 @@
          aria-rowcount="@(headerRows + bodyRows + (ShowFooter ? 1 : 0))" data-header-rows="@headerRows"
          data-dirty="@(DataSet.HasChanges ? "true" : null)" data-clipboard="@(Clipboard ? null : "off")"
          data-edit-on-select="@(EditOnSelect ? "true" : null)"
+         data-column-lines="@(ColumnLines ? null : "off")"
          data-leave-message="@(ConfirmLeave ? Text(GridKeys.LeaveUnsaved) : null)">
         @* 연결 끊김 중에는 서버가 그릴 수 없으므로 안내를 미리 그려 두고 quro-grid.js가 보이게 한다 (R7, A-21) *@
         <div class="quro-notice quro-notice-offline" role="alert">
@@ -84,7 +85,7 @@
                     var col = Columns[i];
                     var sort = SortOf(col);
                     @* 헤더 클릭(정렬)·경계 드래그(리사이즈)·필터 버튼은 quro-grid.js가 받는다 (R5, A-22·A-23·A-31) *@
-                    <div class="@CellClass(i, "quro-header")" style="@CellStyle(i)" role="columnheader"
+                    <div class="@(CellClass(i, "quro-header") + EditMarkClass(col))" style="@CellStyle(i)" role="columnheader"
                          aria-colindex="@ColIndex(i)" data-field="@col.Field" aria-sort="@AriaSort(sort)"
                          data-filtered="@(FilterOf(col) is null ? null : "true")">@Text(col.HeaderKey)@if (sort is not null)
                          {<span class="quro-sort" aria-hidden="true" data-dir="@(sort.Direction == SortDirection.Ascending ? "asc" : "desc")" data-order="@SortOrder(col)"></span>}@if (col.CanFilter)

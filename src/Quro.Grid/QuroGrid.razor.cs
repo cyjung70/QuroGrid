@@ -138,6 +138,15 @@ public partial class QuroGrid<TItem> where TItem : class
     /// </summary>
     [Parameter] public bool ShowRowState { get; set; }
 
+    /// <summary>
+    /// Marks the headers of editable columns with a pencil (GS-121, default off): not read-only, Compute, Button, Image, Label or
+    /// Link columns. A <see cref="QuroColumn.NewRowOnly"/> column is marked. The glyph comes from CSS (token <c>--quro-edit-mark</c>).
+    /// </summary>
+    [Parameter] public bool ShowEditMark { get; set; }
+
+    /// <summary>Draws lines between the columns of the body, subtotal and footer rows (GS-121, default on). Headers keep theirs.</summary>
+    [Parameter] public bool ColumnLines { get; set; } = true;
+
     /// <summary>Resource key of the number column's header (GS-100). Empty header when not set.</summary>
     [Parameter] public string? RowNumberHeaderKey { get; set; }
 
@@ -572,12 +581,12 @@ public partial class QuroGrid<TItem> where TItem : class
         return true;
     }
 
-    /// <summary>Button 셀 클릭 (클릭·Enter·Space, GS-063). 삭제 표시 행에서는 발생하지 않는다.</summary>
+    /// <summary>Button 셀 클릭 (클릭·Enter·Space, GS-063). 삭제 표시 행과 앱이 끈 행(ButtonEnabled, GS-117)에서는 발생하지 않는다.</summary>
     [JSInvokable]
     public async Task<bool> ClickButton(int rowKey, string field)
     {
         var col = Column(field);
-        if (col.Type != CellType.Button || DataSet.GetState(rowKey) == RowState.Deleted)
+        if (col.Type != CellType.Button || DataSet.GetState(rowKey) == RowState.Deleted || ButtonDisabled(rowKey, col))
             return false;
 
         await OnCellButtonClick.InvokeAsync(new CellButtonClickArgs<TItem>(rowKey, col.Field, DataSet.GetItem(rowKey)));
@@ -587,6 +596,28 @@ public partial class QuroGrid<TItem> where TItem : class
     private bool Editable(int rowKey, QuroColumn col) =>
         !col.ReadOnly && col.Type is not (CellType.Button or CellType.Image or CellType.Label or CellType.Link) && col.Compute is null && DataSet.GetState(rowKey) != RowState.Deleted
         && !NewRowLocked(rowKey, col) && !RowLocked(rowKey);
+
+    /// <summary>
+    /// An empty cell the user must fill (GS-114, Q-22): an editable cell of a required column (<see cref="QuroColumn.Required"/> or the
+    /// data set column's Required) whose value is null or blank. Check cells always have a value. A cell mark is shown instead.
+    /// </summary>
+    internal bool RequiredEmpty(int rowKey, QuroColumn col) =>
+        col.Type != CellType.Check && Editable(rowKey, col)
+        && (col.Required || DataSet.GetColumn(col.Field).Required)
+        && IsBlank(DataSet.GetValue(rowKey, col.Field))
+        && DataSet.GetCellMark(rowKey, col.Field) is null;
+
+    private static bool IsBlank(object? value) => value is null || value is string s && string.IsNullOrWhiteSpace(s);
+
+    /// <summary>Header class of an editable column when <see cref="ShowEditMark"/> is on (GS-121). Empty otherwise.</summary>
+    internal string EditMarkClass(QuroColumn col) =>
+        ShowEditMark && !col.ReadOnly && col.Compute is null && col.Type is not (CellType.Button or CellType.Image or CellType.Label or CellType.Link)
+            ? " quro-editable"
+            : "";
+
+    /// <summary>The app's <see cref="QuroColumn.ButtonEnabled"/> function turns this Button cell off (GS-117).</summary>
+    internal bool ButtonDisabled(int rowKey, QuroColumn col) =>
+        col.Type == CellType.Button && col.ButtonEnabled is { } enabled && !enabled(DataSet.GetItem(rowKey));
 
     /// <summary>The app's <see cref="RowReadOnly"/> function locks this row (GS-099).</summary>
     internal bool RowLocked(int rowKey) => RowReadOnly is { } locked && locked(DataSet.GetItem(rowKey));
@@ -904,6 +935,41 @@ public partial class QuroGrid<TItem> where TItem : class
 
         StateHasChanged();
         return new ImportResult(added, skipped);
+    }
+
+    /// <summary>
+    /// Ctrl+D fill down (GS-120, quro-grid.js calls it once: R3). <paramref name="rowKeys"/> are the selected rows in screen order and the
+    /// first is the source; for a single cell, the row above and the active row. Each other row gets the source's value in
+    /// <paramref name="fields"/> through the edit path: value-change events, read-only, locked and deleted cells skipped. One undo step and
+    /// one render. False when there is nothing to fill.
+    /// </summary>
+    [JSInvokable]
+    public async Task<bool> FillDown(IReadOnlyList<int> rowKeys, IReadOnlyList<string> fields)
+    {
+        var existing = DataSet.RowKeys.ToHashSet();
+        var rows = rowKeys.Where(existing.Contains).ToList();   // the input row (GS-119) is not a row yet
+        if (rows.Count < 2)
+            return false;
+
+        using var step = DataSet.BeginUndoStep();   // one user action = one undo step (A-33)
+        var source = rows[0];
+        _batch++;   // the grid renders once at the end (R4)
+        try
+        {
+            var columns = fields.Select(Column).Where(c => c.Type != CellType.Button && c.Compute is null).ToList();
+            var values = columns.Select(c => DataSet.GetValue(source, c.Field)).ToList();
+            foreach (var target in rows.Skip(1))   // row by row, like paste
+                for (var c = 0; c < columns.Count; c++)
+                    if (Editable(target, columns[c]))
+                        await ApplyValue(target, columns[c].Field, values[c]);
+        }
+        finally
+        {
+            _batch--;
+        }
+
+        StateHasChanged();
+        return true;
     }
 
     /// <summary>큰 붙여넣기 값의 최대 크기 (스트림).</summary>

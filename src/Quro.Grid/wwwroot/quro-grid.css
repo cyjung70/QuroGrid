@@ -30,7 +30,9 @@
     --qg-tone-highlight: var(--quro-tone-highlight, color-mix(in srgb, var(--qg-warning-line) 18%, var(--qg-bg)));
     --qg-label: var(--quro-label, #5b6475);   /* Label cell text, same token as QuroLabel */
     --qg-link: var(--quro-link, var(--qg-active));   /* Link cell text (A-81) */
+    --qg-required-bg: var(--quro-required-bg, color-mix(in srgb, #ffd43b 22%, var(--qg-bg)));   /* empty required cell (GS-114), same token as QuroUI */
     --qg-readonly-bg: var(--quro-readonly-bg, color-mix(in srgb, var(--qg-check-line) 14%, var(--qg-bg)));   /* locked row (RowReadOnly) */
+    --qg-edit-mark: var(--quro-edit-mark, "\270E");   /* glyph before the header of an editable column (ShowEditMark, GS-121), not a color */
     --qg-row-height: var(--quro-row-height, 28px);   /* layout value the grid sets from RowHeight (not a color) */
 }
 
@@ -149,6 +151,26 @@
     z-index: 2;
 }
 
+/* The footer stays at the bottom of a grid that scrolls, like the header at the top (GS-121) */
+.quro-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+}
+
+/* ShowEditMark (GS-121): a pencil before the header text of an editable column */
+.quro-header.quro-editable::before {
+    content: var(--qg-edit-mark);
+    margin-right: 4px;
+    color: var(--qg-label);
+    font-weight: normal;
+}
+
+/* ColumnLines off (GS-121): no lines between the columns of body, subtotal and footer rows. Headers keep theirs for resizing */
+.quro-grid[data-column-lines=off] :is(.quro-body, .quro-foot) .quro-cell {
+    border-right-color: transparent;
+}
+
 .quro-frozen {
     position: sticky;
     z-index: 1;
@@ -206,6 +228,9 @@
 /* Label cell (A-56): static text, read-only like Text; only the look differs.
    Kept before the tone rules with the same specificity, so CellStyle tones win */
 [data-type="label"] { color: var(--qg-label); }
+
+/* an empty cell of a required column (GS-114): before the tones and marks, which win */
+.quro-required { background: var(--qg-required-bg); }
 
 .quro-tone-danger { color: var(--qg-tone-danger); }
 .quro-tone-success { color: var(--qg-tone-success); }
@@ -471,6 +496,12 @@
     border-radius: 3px;
     background: var(--qg-head-bg);
     cursor: pointer;
+}
+
+/* a button the app turned off for this row (GS-117): dimmed, no pointer */
+.quro-button[aria-disabled=true] {
+    opacity: 0.45;
+    cursor: default;
 }
 
 .quro-link {

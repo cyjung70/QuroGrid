@@ -22,12 +22,13 @@
         var col = Grid.Columns[i];
         var mark = Grid.Mark(RowKey, col);
         var treeCell = Level > 0 && Grid.IsTreeCell(col);
-        <div class="@(MarkClass(Grid.CellClass(i, "quro-body-cell"), mark) + Grid.ToneClass(RowKey, col) + Grid.AlignClass(col) + Grid.MergeClass(Merge, i) + (treeCell ? " quro-tree-cell" : ""))"
+        var buttonOff = Grid.ButtonDisabled(RowKey, col);
+        <div class="@(MarkClass(Grid.CellClass(i, "quro-body-cell"), mark) + Grid.ToneClass(RowKey, col) + Grid.AlignClass(col) + Grid.MergeClass(Merge, i) + (treeCell ? " quro-tree-cell" : "") + (buttonOff ? " quro-button-disabled" : "") + (Grid.RequiredEmpty(RowKey, col) ? " quro-required" : ""))"
              style="@(Grid.CellStyle(i) + (treeCell ? $";--qg-tree-level:{Level - 1}" : ""))" role="gridcell"
              aria-colindex="@Grid.ColIndex(i)" data-field="@col.Field" data-type="@Grid.TypeAttribute(col)"
              data-copy="@Grid.CopyText(RowKey, col)" data-edit="@Grid.EditAttribute(RowKey, col)" data-mask="@(Grid.EditOnSelect ? col.Mask : null)"
              aria-readonly="@(Grid.CellReadOnly(RowKey, col) ? "true" : null)"
-             aria-invalid="@(mark?.Level == CellMarkLevel.Error ? "true" : null)"
+             aria-invalid="@(mark?.Level == CellMarkLevel.Error ? "true" : null)" aria-disabled="@(buttonOff ? "true" : null)"
              title="@(mark is null ? null : Grid.Text(mark.MessageKey))">
             @if (treeCell && Expanded is not null && EditingField != col.Field)
             {
@@ -83,7 +84,7 @@
             }
             else if (col.Type == CellType.Button)
             {
-                <span class="quro-button" role="button">@Grid.Text(col.TextKey ?? "")</span>
+                <span class="quro-button" role="button" aria-disabled="@(buttonOff ? "true" : null)">@Grid.Text(col.TextKey ?? "")</span>
             }
             else
             {

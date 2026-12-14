@@ -107,6 +107,11 @@ function isRowDelete(e) {
     return e.key === 'Delete' && e.ctrlKey;
 }
 
+/** Ctrl+D: fill down from the row above or the first selected row (GS-120) */
+function isFillDown(e) {
+    return (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd';
+}
+
 function isUndoKey(e) {
     return (e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase());
 }
@@ -147,10 +152,10 @@ function onKeyDown(s, e) {
     }
     // 편집 중이고 밀린 동작이 없으면 문자·화살표는 에디터가 그대로 받는다 (서버 호출 없음, R2)
     if (s.editing && s.pending === 0 && !gridKeyWhileEditing(s, e)) return;
-    if (!HANDLED.has(e.key) && !isChar(e) && !isRowDelete(e)) return;
+    if (!HANDLED.has(e.key) && !isChar(e) && !isRowDelete(e) && !isFillDown(e)) return;
 
-    e.preventDefault();
-    const key = { key: isRowDelete(e) ? 'RowDelete' : e.key, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, char: isChar(e) };
+    e.preventDefault();   // Ctrl+D: not the browser's bookmark
+    const key = { key: isRowDelete(e) ? 'RowDelete' : isFillDown(e) ? 'FillDown' : e.key, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, char: isChar(e) };
     enqueue(s, () => typeAheadFilter(s, key)
         || (s.header ? handleHeaderKey(s, key) : s.group ? handleGroupKey(s, key) : handleKey(s, key)));
 }
@@ -162,9 +167,10 @@ function onKeyDown(s, e) {
  */
 function gridKeyWhileEditing(s, e) {
     if (['Enter', 'Tab', 'Escape', 'F4'].includes(e.key) || isPickerKey(e)) return true;
+    if (isFillDown(e) && !(s.editing.local && isClean(s))) return true;   // kept from the browser (bookmark); no fill while editing (GS-120)
     if (!s.editing.local) return false;
     if (!s.editing.caret && (e.key.startsWith('Arrow') || e.key === 'F2')) return true;
-    return isClean(s) && (e.key === 'Insert' || isRowDelete(e));
+    return isClean(s) && (e.key === 'Insert' || isRowDelete(e) || isFillDown(e));
 }
 
 /** 필터 패널이 열리는 동안 먼저 친 키는 패널이 받는다 (편집 시작 중 입력과 같음). 처리했으면 true */
@@ -557,7 +563,7 @@ async function handleKey(s, k) {
             if (!s.editing && (type === 'button' || type === 'image')) return cellAction(s, type);   // Button·Image 셀: 클릭, 이동 없음
             if (!s.editing && type === 'link') return followLink(s);   // Link cell: follow the link, no move (A-81)
             if (s.editing && !(await commit(s, true))) return;
-            await moveEnter(s);
+            await moveEnter(s, k.shift ? -1 : 1);   // Shift+Enter: up, or back in the right direction (GS-120)
             return;
         case 'Tab':
             if (s.editing && !(await commit(s, true))) return;
@@ -568,6 +574,22 @@ async function handleKey(s, k) {
             // Ctrl+Insert in a tree adds a child (GS-105), otherwise right below the active row (A-15)
             if (!s.editing) await addRow(s, s.active.row, k.ctrl && isTree(s));
             return;
+        case 'FillDown': {
+            // the selected rows, or the row above and this one; once to the server (R3, GS-120)
+            if (isClean(s)) closeSelectEditor(s);
+            if (s.editing) return;
+            const { rowEls, fields } = selection(s);
+            let keys = rowEls.map(rowKey);
+            if (keys.length < 2) {
+                const all = rows(s);
+                const at = all.findIndex(el => rowKey(el) === s.active.row);
+                if (at < 1) return;   // the first row has nothing above it
+                keys = [rowKey(all[at - 1]), s.active.row];
+            }
+            await s.dotnet.invokeMethodAsync('FillDown', keys, fields);
+            openSelectEditor(s);
+            return;
+        }
         case 'RowDelete':
             // 선택 범위의 행을 한 번에 (R3). 남은 행으로의 이동은 서버 렌더 뒤 ensureActive가 한다.
             // 페이징 중에는 화면 밖까지 이어진 범위를 위치로 보낸다 (A-25). 서버가 필요한 범위를 적재한 뒤 삭제
@@ -1022,6 +1044,7 @@ function placePicker(s) {
 
 /** Check 토글 · Button 클릭 · Image 클릭 (서버 호출 1회) */
 function cellAction(s, type) {
+    if (currentCell(s)?.getAttribute('aria-disabled') === 'true') return;   // the app turned this button off (GS-117): no server call
     const method = type === 'check' ? 'ToggleCheck' : type === 'image' ? 'ClickCell' : 'ClickButton';
     return s.dotnet.invokeMethodAsync(method, s.active.row, s.active.field);
 }
@@ -1070,20 +1093,23 @@ function moveToEditable(s, dir) {
     return true;
 }
 
-/** Enter: 기본 오른쪽(Tab과 같은 순서), 옵션으로 아래. 마지막이면 옵션에 따라 새 행 (GS-003). */
-async function moveEnter(s) {
+/**
+ * Enter: 기본 오른쪽(Tab과 같은 순서), 옵션으로 아래. 마지막이면 옵션에 따라 새 행 (GS-003).
+ * Shift+Enter (dir -1, GS-120): up, or back in the Tab order; never adds a row.
+ */
+async function moveEnter(s, dir = 1) {
     let moved;
     if (s.options.enterDirection === 'down') {
         const all = rows(s);
         const r = all.findIndex(el => rowKey(el) === s.active.row);
-        moved = r + 1 < all.length;
-        if (moved) activate(s, rowKey(all[r + 1]), s.active.field);
+        moved = r + dir >= 0 && r + dir < all.length;
+        if (moved) activate(s, rowKey(all[r + dir]), s.active.field);
     } else {
-        moved = moveToEditable(s, 1);
+        moved = moveToEditable(s, dir);
     }
 
     // 페이징 중에는 그려진 마지막 행이 실제 마지막 행이 아닐 수 있어 새 행을 추가하지 않는다 (A-24)
-    if (!moved && s.options.addRowOnLastEnter && !s.options.paging) await addRow(s, null);
+    if (!moved && dir > 0 && s.options.addRowOnLastEnter && !s.options.paging) await addRow(s, null);
 }
 
 /** 새 행을 추가하고(서버) 그 행의 첫 편집 가능 셀로. afterRow가 null이면 목록 끝. */

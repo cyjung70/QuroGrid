@@ -1,0 +1,122 @@
+@using System.ComponentModel.DataAnnotations
+@inherits GridTestContext
+
+@code {
+    // GS-114: required empty cells (A-82, QuroERP request G1, Q-22) — an editable cell of a required column (QuroColumn.Required or the
+    // data set column's Required) that is empty gets the class quro-required, painted with --quro-required-bg. Filling it removes it.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Code { get; set; }
+        [Required] public string? Name { get; set; }
+        public decimal? Qty { get; set; }
+        public bool Urgent { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Code = "A", Name = "Apple", Qty = 1 }, new Line { Id = 2, Code = "", Name = " " }]);
+        return ds;
+    }
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, Func<object, bool>? locked = null,
+        DeletedRowDisplay deleted = DeletedRowDisplay.Hide) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" RowReadOnly="locked" DeletedRows="deleted">
+                                   <QuroColumn Field="Code" HeaderKey="line.code" Required="true" NewRowOnly="true" />
+                                   <QuroColumn Field="Name" HeaderKey="line.name" />
+                                   <QuroColumn Field="Qty" HeaderKey="line.qty" Type="CellType.Number" Required="true" />
+                                   <QuroColumn Field="Urgent" HeaderKey="line.urgent" Type="CellType.Check" Required="true" />
+                                   <QuroColumn Field="Note" HeaderKey="line.note" Required="true" ReadOnly="true" />
+                               </QuroGrid>);
+
+    private static bool Marked(IRenderedComponent<QuroGrid<Line>> cut, int rowKey, string field) =>
+        cut.Find($"[role=row][data-row='{rowKey}'] [data-field={field}]").ClassList.Contains("quro-required");
+
+    [Fact]
+    public void GS_114_EmptyRequired_Marked()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var (full, empty) = (ds.RowKeys[0], ds.RowKeys[1]);
+
+        Assert.False(Marked(cut, full, "Name"));
+        Assert.True(Marked(cut, empty, "Name"));   // data set column meta [Required], blank text counts as empty
+        Assert.False(Marked(cut, full, "Qty"));
+        Assert.True(Marked(cut, empty, "Qty"));    // QuroColumn.Required
+    }
+
+    [Fact]
+    public void GS_114_NotEditable_NotMarked()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var empty = ds.RowKeys[1];
+
+        Assert.False(Marked(cut, empty, "Code"));     // NewRowOnly on a saved row
+        Assert.False(Marked(cut, empty, "Urgent"));   // Check always has a value
+        Assert.False(Marked(cut, empty, "Note"));     // read-only column
+    }
+
+    [Fact]
+    public void GS_114_NewRow_NewRowOnlyColumn_Marked()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var added = 0;
+        cut.InvokeAsync(async () => added = await cut.Instance.AddRow());
+
+        Assert.True(Marked(cut, added, "Code"));
+        Assert.True(Marked(cut, added, "Name"));
+    }
+
+    [Fact]
+    public void GS_114_LockedOrDeletedRow_NotMarked()
+    {
+        var ds = Lines();
+        var empty = ds.RowKeys[1];
+        var cut = RenderGrid(ds, locked: _ => true);
+        Assert.False(Marked(cut, empty, "Name"));
+
+        var ds2 = Lines();
+        var cut2 = RenderGrid(ds2, deleted: DeletedRowDisplay.Strikethrough);
+        cut2.InvokeAsync(() => cut2.Instance.DeleteRows([ds2.RowKeys[1]]));
+        Assert.False(Marked(cut2, ds2.RowKeys[1], "Name"));
+    }
+
+    [Fact]
+    public async Task GS_114_Fill_RemovesMark()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var empty = ds.RowKeys[1];
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.CommitEdit(empty, "Name", "Pear")));
+
+        Assert.False(Marked(cut, empty, "Name"));
+        Assert.True(Marked(cut, empty, "Qty"));
+    }
+
+    [Fact]
+    public void GS_114_CellMark_Wins()
+    {
+        var ds = Lines();
+        var empty = ds.RowKeys[1];
+        ds.SetCellMark(empty, "Name", new CellMark(CellMarkLevel.Warning, "app.check"));
+        var cut = RenderGrid(ds);
+
+        Assert.False(Marked(cut, empty, "Name"));
+        Assert.Contains("quro-mark-warning", cut.Find($"[role=row][data-row='{empty}'] [data-field=Name]").ClassName);
+    }
+
+    [Fact]
+    public void GS_114_Css_Token()
+    {
+        var css = File.ReadAllText(Path.Combine(GS_080_ThemeTokenTests.Root(), "src", "Quro.Grid", "wwwroot", "quro-grid.css"));
+
+        Assert.Contains("--qg-required-bg: var(--quro-required-bg,", css);
+        Assert.Contains(".quro-required", css);
+    }
+}
