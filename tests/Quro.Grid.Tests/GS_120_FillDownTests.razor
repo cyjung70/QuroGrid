@@ -1,0 +1,84 @@
+@inherits GridTestContext
+
+@code {
+    // GS-120: Ctrl+D fill down (A-89, QuroERP request G9). quro-grid.js sends the selected rows (screen order, the first is the source;
+    // for one cell, the row above and the active row) and fields once (R3). Each target cell gets the source row's value through the
+    // edit path: value-change events, read-only and locked cells skipped. One undo step. The keys are checked in the browser.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Item { get; set; }
+        public decimal Qty { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private readonly List<string> _changed = [];
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Item = "A", Qty = 5, Note = "n1" }, new Line { Id = 2, Item = "B", Qty = 1 }, new Line { Id = 3, Item = "C", Qty = 2 }]);
+        return ds;
+    }
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, Func<object, bool>? locked = null) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" RowReadOnly="locked"
+                                          OnCellValueChanged="(CellValueChangedArgs<Line> e) => _changed.Add(e.RowKey + e.Field)">
+                                   <QuroColumn Field="Item" HeaderKey="line.item" />
+                                   <QuroColumn Field="Qty" HeaderKey="line.qty" Type="CellType.Number" />
+                                   <QuroColumn Field="Note" HeaderKey="line.note" ReadOnly="true" />
+                               </QuroGrid>);
+
+    [Fact]
+    public async Task GS_120_FillDown_CopiesFirstRow()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var (r1, r2, r3) = (ds.RowKeys[0], ds.RowKeys[1], ds.RowKeys[2]);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.FillDown([r1, r2, r3], ["Item", "Qty", "Note"])));
+
+        Assert.Equal(["A", "A", "A"], ds.RowKeys.Select(k => (string?)ds.GetValue(k, "Item")));
+        Assert.Equal([5m, 5m, 5m], ds.RowKeys.Select(k => (decimal)ds.GetValue(k, "Qty")!));
+        Assert.Null(ds.GetValue(r2, "Note"));   // read-only column skipped
+        Assert.Equal([$"{r2}Item", $"{r2}Qty", $"{r3}Item", $"{r3}Qty"], _changed);
+        Assert.Equal(RowState.Updated, ds.GetState(r2));
+        Assert.Equal(RowState.Normal, ds.GetState(r1));
+    }
+
+    [Fact]
+    public async Task GS_120_FillDown_OneUndoStep()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        await cut.InvokeAsync(() => cut.Instance.FillDown([ds.RowKeys[0], ds.RowKeys[1], ds.RowKeys[2]], ["Item"]));
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.Undo()));
+
+        Assert.Equal(["A", "B", "C"], ds.RowKeys.Select(k => (string?)ds.GetValue(k, "Item")));
+        Assert.False(ds.CanUndo);
+    }
+
+    [Fact]
+    public async Task GS_120_FillDown_SkipsLockedRows()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, locked: i => ((Line)i).Id == 2);
+
+        await cut.InvokeAsync(() => cut.Instance.FillDown([ds.RowKeys[0], ds.RowKeys[1], ds.RowKeys[2]], ["Item"]));
+
+        Assert.Equal(["A", "B", "A"], ds.RowKeys.Select(k => (string?)ds.GetValue(k, "Item")));
+    }
+
+    [Fact]
+    public async Task GS_120_FillDown_OneRow_Nothing()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.FillDown([ds.RowKeys[0]], ["Item"])));
+        Assert.Empty(_changed);
+        Assert.False(ds.CanUndo);
+    }
+}

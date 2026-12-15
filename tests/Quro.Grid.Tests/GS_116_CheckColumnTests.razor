@@ -1,0 +1,156 @@
+@inherits GridTestContext
+
+@code {
+    // GS-116: row check column (A-84, QuroERP request G4, Q-12). ShowCheckColumn adds a frozen column after the number and state columns
+    // whose checks are screen state: checking a row changes no value, row state, HasChanges or undo history. GetCheckedRowKeys reads
+    // them in screen order. The header box checks or clears the visible rows. A click toggles (one server call); keyboard is Ctrl+Space
+    // in the browser. Load clears the checks and deleted rows drop out.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+    }
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Name = "Cherry" }, new Line { Id = 2, Name = "Apple" }, new Line { Id = 3, Name = "Banana" }]);
+        return ds;
+    }
+
+    private readonly List<IReadOnlyList<int>> _events = [];
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, bool numbers = false, bool state = false, int frozen = 0,
+        bool show = true) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" ShowCheckColumn="show" ShowRowNumbers="numbers" ShowRowState="state" FrozenColumns="frozen"
+                                          DeletedRows="DeletedRowDisplay.Strikethrough" ShowFooter="true"
+                                          OnCheckedChanged="(CheckedChangedArgs e) => _events.Add(e.CheckedRowKeys)">
+                                   <QuroColumn Field="Name" HeaderKey="line.name" />
+                               </QuroGrid>);
+
+    private static AngleSharp.Dom.IElement CheckOf(IRenderedComponent<QuroGrid<Line>> cut, int rowKey) =>
+        cut.Find($"[role=row][data-row='{rowKey}'] .quro-row-check");
+
+    private static string? Checked(IRenderedComponent<QuroGrid<Line>> cut, int rowKey) =>
+        CheckOf(cut, rowKey).QuerySelector("[role=checkbox]")?.GetAttribute("aria-checked");
+
+    private static string? HeaderChecked(IRenderedComponent<QuroGrid<Line>> cut) =>
+        cut.Find(".quro-head .quro-row-check [role=checkbox]").GetAttribute("aria-checked");
+
+    [Fact]
+    public void GS_116_Default_Off()
+    {
+        var cut = RenderGrid(Lines(), show: false);
+
+        Assert.Empty(cut.FindAll(".quro-row-check"));
+        Assert.Equal("1", cut.Find("[role=grid]").GetAttribute("aria-colcount"));
+    }
+
+    [Fact]
+    public void GS_116_Column_AfterNumberAndState()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, numbers: true, state: true);
+
+        Assert.Equal("3", CheckOf(cut, ds.RowKeys[0]).GetAttribute("aria-colindex"));
+        Assert.Null(CheckOf(cut, ds.RowKeys[0]).GetAttribute("data-field"));   // not a column: no selection, copy or paste
+        Assert.Equal("4", cut.Find("[role=gridcell][data-field=Name]").GetAttribute("aria-colindex"));
+        Assert.Equal("4", cut.Find("[role=grid]").GetAttribute("aria-colcount"));
+        Assert.Contains("--qg-row-check-width:28px", cut.Find("[role=grid]").GetAttribute("style"));
+        Assert.Equal("false", Checked(cut, ds.RowKeys[0]));
+        Assert.NotNull(cut.Find(".quro-foot .quro-row-check"));
+    }
+
+    [Fact]
+    public void GS_116_FrozenColumns_StartAfterIt()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, frozen: 1);
+
+        Assert.Contains("left:calc(var(--qg-row-check-width) + 0px)", cut.Find("[role=gridcell][data-field=Name]").GetAttribute("style"));
+    }
+
+    [Fact]
+    public async Task GS_116_Toggle_NoRowStateChange()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var (a, b, c) = (ds.RowKeys[0], ds.RowKeys[1], ds.RowKeys[2]);
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(c)));
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(a)));
+
+        Assert.Equal([a, c], cut.Instance.GetCheckedRowKeys());   // screen order
+        Assert.Equal("true", Checked(cut, a));
+        Assert.Equal("false", Checked(cut, b));
+        Assert.Equal(RowState.Normal, ds.GetState(a));
+        Assert.False(ds.HasChanges);
+        Assert.False(ds.CanUndo);
+        Assert.Equal([[c], [a, c]], _events);
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(a)));   // off again
+        Assert.Equal([c], cut.Instance.GetCheckedRowKeys());
+    }
+
+    [Fact]
+    public async Task GS_116_HeaderBox_AllNoneMixed()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        Assert.Equal("false", HeaderChecked(cut));
+
+        await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(ds.RowKeys[1]));
+        Assert.Equal("mixed", HeaderChecked(cut));
+
+        await cut.InvokeAsync(() => cut.Instance.ToggleAllChecks());   // mixed → all
+        Assert.Equal("true", HeaderChecked(cut));
+        Assert.Equal(ds.RowKeys, cut.Instance.GetCheckedRowKeys());
+
+        await cut.InvokeAsync(() => cut.Instance.ToggleAllChecks());   // all → none
+        Assert.Equal("false", HeaderChecked(cut));
+        Assert.Empty(cut.Instance.GetCheckedRowKeys());
+        Assert.Equal(3, _events.Count);
+    }
+
+    [Fact]
+    public async Task GS_116_HeaderBox_OnlyVisibleRows()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        await cut.InvokeAsync(() => cut.Instance.SetFilters([new ColumnFilter("Name") { Contains = "an" }]));   // Banana only
+
+        await cut.InvokeAsync(() => cut.Instance.ToggleAllChecks());
+
+        Assert.Equal([ds.RowKeys[2]], cut.Instance.GetCheckedRowKeys());
+    }
+
+    [Fact]
+    public async Task GS_116_DeletedRow_DropsOut_NoBox()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var a = ds.RowKeys[0];
+        await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(a));
+
+        await cut.InvokeAsync(() => cut.Instance.DeleteRows([a]));
+
+        Assert.Empty(cut.Instance.GetCheckedRowKeys());
+        Assert.Null(CheckOf(cut, a).QuerySelector("[role=checkbox]"));
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(a)));
+        await cut.InvokeAsync(() => cut.Instance.ToggleAllChecks());
+        Assert.DoesNotContain(a, cut.Instance.GetCheckedRowKeys());
+    }
+
+    [Fact]
+    public async Task GS_116_Load_Clears()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        await cut.InvokeAsync(() => cut.Instance.ToggleRowCheck(ds.RowKeys[0]));
+
+        await cut.InvokeAsync(() => ds.Load([new Line { Id = 9, Name = "Kiwi" }]));
+
+        Assert.Empty(cut.Instance.GetCheckedRowKeys());
+    }
+}

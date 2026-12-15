@@ -99,7 +99,7 @@ TOBE 2.4·2.7을 기준으로 하고, QuroGrid 그리드 기능에 맞춰 열 �
 
 ### 4.3 `form`
 
-- `cols`: 정수 1~4
+- `cols`: 12의 약수 1·2·3·4·6·12 (A-87, GS-D23. 그 밖의 값은 V-03). 예전 1~4 정의는 그대로 읽는다
 - `fields[N]{id,label,type,mode,max,case,default,source,span,on}`
 
 | 열 | 형식 | 설명 |
@@ -112,7 +112,7 @@ TOBE 2.4·2.7을 기준으로 하고, QuroGrid 그리드 기능에 맞춰 열 �
 | `case` | `upper` \| `lower` \| `""` | 입력 변환 |
 | `default` | 5.5절 토큰 또는 리터럴 | |
 | `source` | 5.4절 참조 | `select`·`radio`는 필수 |
-| `span` | 정수 0~`cols` | 0은 `hidden`에만 |
+| `span` | 정수 0~`cols` | 0은 `hidden`에만. 로더가 12칸 기준 `FieldDef.GridSpan` = `span × 12 / cols`를 채운다 (A-87) |
 | `on` | 핸들러 id 또는 `""` | 변경 시 앱 핸들러. QuroGrid는 이름만 전달 |
 
 - `readOnlyFor[N]{perm,fields}`: 권한 id + `|` 필드 목록. 해당 권한 사용자는 그 필드가 읽기 전용 (FieldModeResolver의 `permReadOnly`)

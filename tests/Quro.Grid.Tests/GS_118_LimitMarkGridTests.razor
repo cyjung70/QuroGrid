@@ -1,0 +1,57 @@
+@using System.ComponentModel.DataAnnotations
+@inherits GridTestContext
+
+@code {
+    // GS-118 in the grid (A-86, QuroERP request G6): a typed or pasted value over the column's MaxLength or Scale is kept and the cell
+    // shows the Error mark the data set put, with its message as the tooltip.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        [MaxLength(3)] public string? Code { get; set; }
+        public decimal Price { get; set; }
+    }
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" Culture="CultureInfo.InvariantCulture">
+                                   <QuroColumn Field="Code" HeaderKey="line.code" />
+                                   <QuroColumn Field="Price" HeaderKey="line.price" Type="CellType.Number" />
+                               </QuroGrid>);
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Code = "A", Price = 1m }]);
+        ds.SetColumn(ds.GetColumn("Price") with { Scale = 2 });
+        return ds;
+    }
+
+    [Fact]
+    public async Task GS_118_Editor_TooLong_KeptAndMarked()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var row = ds.RowKeys[0];
+
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.CommitEdit(row, "Code", "ABCDE")));
+
+        var cell = cut.Find($"[role=row][data-row='{row}'] [data-field=Code]");
+        Assert.Equal("ABCDE", cell.TextContent.Trim());
+        Assert.Contains("quro-mark-error", cell.ClassName);
+        Assert.Equal("true", cell.GetAttribute("aria-invalid"));
+        Assert.Equal(ValidationKeys.MaxLength, cell.GetAttribute("title"));
+    }
+
+    [Fact]
+    public async Task GS_118_Paste_TooManyDecimals_Marked()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var row = ds.RowKeys[0];
+
+        await cut.InvokeAsync(() => cut.Instance.Paste(row, "Price", [["1.234"]]));
+
+        Assert.Equal(1.234m, ds.GetValue(row, "Price"));
+        Assert.Contains("quro-mark-error", cut.Find($"[role=row][data-row='{row}'] [data-field=Price]").ClassName);
+    }
+}

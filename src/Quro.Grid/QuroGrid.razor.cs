@@ -138,6 +138,54 @@ public partial class QuroGrid<TItem> where TItem : class
     /// </summary>
     [Parameter] public bool ShowRowState { get; set; }
 
+    /// <summary>
+    /// Marks the headers of editable columns with a pencil (GS-121, default off): not read-only, Compute, Button, Image, Label or
+    /// Link columns. A <see cref="QuroColumn.NewRowOnly"/> column is marked. The glyph comes from CSS (token <c>--quro-edit-mark</c>).
+    /// </summary>
+    [Parameter] public bool ShowEditMark { get; set; }
+
+    /// <summary>Draws lines between the columns of the body, subtotal and footer rows (GS-121, default on). Headers keep theirs.</summary>
+    [Parameter] public bool ColumnLines { get; set; } = true;
+
+    /// <summary>
+    /// A badge per row in the row state column (GS-115; argument = row item, null = none), shown in place of the edit state symbol. A row
+    /// mark (<see cref="QuroDataSet{T}.SetRowMark"/>) wins over it. Asked when a row is drawn and only with <see cref="ShowRowState"/>;
+    /// after changing what it returns without changing a value, call <see cref="Refresh"/>.
+    /// </summary>
+    [Parameter] public Func<object, RowBadge?>? RowBadge { get; set; }
+
+    /// <summary>
+    /// Shows a frozen check box column (GS-116, default off) after the number and state columns. Checks are screen state: they change no
+    /// value, row state or undo history (read them with <see cref="GetCheckedRowKeys"/>). A click or Ctrl+Space toggles a row, the header
+    /// box checks or clears the visible rows (the loaded rows when paged). It takes no focus and stays out of copy, paste and export.
+    /// Load clears the checks; deleted rows drop out.
+    /// </summary>
+    [Parameter] public bool ShowCheckColumn { get; set; }
+
+    /// <summary>After the user changed the row checks (GS-116). Not raised by Load.</summary>
+    [Parameter] public EventCallback<CheckedChangedArgs> OnCheckedChanged { get; set; }
+
+    /// <summary>
+    /// Draws an input row under the last row (GS-119) with this resource key as the hint in its first editable cell; null (default) for
+    /// none. It is not a data set row (row key 0): out of saving, totals, validation and copy. Committing a value in one of its cells adds a
+    /// row the way <see cref="AddRow"/> does (OnRowAdding, OnRowAdded), sets the value and leaves a new input row; a blank value or Esc
+    /// adds nothing. A paste on it adds rows. Not on paged, tree or grouped grids.
+    /// </summary>
+    [Parameter] public string? NewRowPlaceholderKey { get; set; }
+
+    /// <summary>Row key of the input row (GS-119). Data set keys are never 0.</summary>
+    internal const int InputRowKey = 0;
+
+    /// <summary>The input row is drawn: asked for, and not paged, a tree or grouped (GS-119).</summary>
+    internal bool InputRowShown => NewRowPlaceholderKey is not null && !Paging && !TreeMode && !Grouped;
+
+    /// <summary>A cell of the input row that takes a value: one with an editor (GS-119). Check, Button, Image, Label and Link cells don't.</summary>
+    internal static bool InputEditable(QuroColumn col) =>
+        !col.ReadOnly && col.Compute is null && col.Type is not (CellType.Check or CellType.Button or CellType.Image or CellType.Label or CellType.Link);
+
+    /// <summary>The input row cell that shows the hint: the first one that takes a value.</summary>
+    internal QuroColumn? InputHintColumn() => Columns.FirstOrDefault(InputEditable);
+
     /// <summary>Resource key of the number column's header (GS-100). Empty header when not set.</summary>
     [Parameter] public string? RowNumberHeaderKey { get; set; }
 
@@ -277,7 +325,7 @@ public partial class QuroGrid<TItem> where TItem : class
             throw new InvalidOperationException("A tree grid needs all rows loaded: TreeKeyField and TreeParentField cannot be used with ItemsProvider (A-61).");
         BindDataSet();
         ApplyDefinition();
-        object layout = (DataSet, Localizer, Culture, FrozenColumns, CurrencyDigits, DeletedRows, EditOnSelect, ShowRowNumbers, ShowRowState, TreeKeyField, TreeParentField, TreeColumn);
+        object layout = (DataSet, Localizer, Culture, FrozenColumns, CurrencyDigits, DeletedRows, EditOnSelect, ShowRowNumbers, ShowRowState, TreeKeyField, TreeParentField, TreeColumn, ShowCheckColumn);
         if (!Equals(layout, _layoutParameters))
         {
             _layoutParameters = layout;
@@ -425,6 +473,8 @@ public partial class QuroGrid<TItem> where TItem : class
     [JSInvokable]
     public async Task<bool> CommitEdit(int rowKey, string field, string? text)
     {
+        if (rowKey == InputRowKey)
+            return await CommitNewRow(field, text) is not null;   // the input row (GS-119)
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var col = Column(field);
         if (col.ReadOnly || col.Type is CellType.Image or CellType.Label or CellType.Link || col.Compute is not null || NewRowLocked(rowKey, col) || RowLocked(rowKey))
@@ -432,13 +482,7 @@ public partial class QuroGrid<TItem> where TItem : class
 
         if (col.Type == CellType.Popup && col.Lookup is not null && !string.IsNullOrEmpty(text))
         {
-            var matches = await col.Lookup(text);
-            text = matches.Count switch
-            {
-                0 => null,
-                1 => matches[0],
-                _ => await RaisePopup(rowKey, col, text, matches, PopupTrigger.Commit),
-            };
+            text = await LookupCode(rowKey, col, text);
             if (text is null)
                 return false;
         }
@@ -448,6 +492,63 @@ public partial class QuroGrid<TItem> where TItem : class
 
         EndEditing();
         return true;
+    }
+
+    /// <summary>Popup cell commit (A-16): the one match, the code the app picked among several, or null (none, or not picked).</summary>
+    private async Task<string?> LookupCode(int rowKey, QuroColumn col, string text)
+    {
+        var matches = await col.Lookup!(text);
+        return matches.Count switch
+        {
+            0 => null,
+            1 => matches[0],
+            _ => await RaisePopup(rowKey, col, text, matches, PopupTrigger.Commit),
+        };
+    }
+
+    /// <summary>
+    /// Commits a cell of the input row (GS-119, quro-grid.js calls it once when the cell is left). A value adds a row like
+    /// <see cref="AddRow"/> and sets it, in one undo step; returns the new row key. A blank value adds nothing and returns 0. Null keeps
+    /// the editor open: the text can't be read, the lookup found no code, or the app cancelled the value (the row is not kept).
+    /// </summary>
+    [JSInvokable]
+    public async Task<int?> CommitNewRow(string field, string? text)
+    {
+        var col = Column(field);
+        if (!Editable(InputRowKey, col))
+            return null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            EndEditing();
+            return 0;
+        }
+        if (col.Type == CellType.Popup && col.Lookup is not null)
+        {
+            text = await LookupCode(InputRowKey, col, text);
+            if (text is null)
+                return null;
+        }
+
+        if (!TryParseCell(InputRowKey, col, text, out var value))
+            return null;
+        var key = await AddInputRow(col, value);
+        if (key is not null)
+            EndEditing();
+        return key;
+    }
+
+    /// <summary>Turns the input row into a row with <paramref name="value"/> in <paramref name="col"/> (GS-119). 0 for a blank value.</summary>
+    private async Task<int?> AddInputRow(QuroColumn col, object? value)
+    {
+        if (value is null || value is string s && string.IsNullOrWhiteSpace(s))
+            return 0;
+        using var step = DataSet.BeginUndoStep();   // the new row and its value are one step (A-33)
+        var key = await AddRowCore();
+        if (await ApplyValue(key, col.Field, value))
+            return key;
+        DataSet.DeleteRow(key);   // the app cancelled the value: no empty row is left behind
+        RefreshRows();
+        return null;
     }
 
     /// <summary>
@@ -465,9 +566,16 @@ public partial class QuroGrid<TItem> where TItem : class
         text ??= "";
         var matches = col.Lookup is null ? [] : await col.Lookup(text);
         var chosen = await RaisePopup(rowKey, col, text, matches, PopupTrigger.F4);
-        if (chosen is null
-            || !TryParseCell(rowKey, col, chosen, out var value)
-            || !await ApplyValue(rowKey, col.Field, value))
+        if (chosen is null || !TryParseCell(rowKey, col, chosen, out var value))
+            return false;
+        if (rowKey == InputRowKey)
+        {
+            if (await AddInputRow(col, value) is not { } added)
+                return false;
+            if (added != 0)
+                _activateRow = added;   // after the render, the active cell moves to the new row (GS-119)
+        }
+        else if (!await ApplyValue(rowKey, col.Field, value))
             return false;
 
         EndEditing();
@@ -476,7 +584,9 @@ public partial class QuroGrid<TItem> where TItem : class
 
     private async Task<string?> RaisePopup(int rowKey, QuroColumn col, string text, IReadOnlyList<string> matches, PopupTrigger trigger)
     {
-        var args = new PopupRequestedArgs<TItem>(rowKey, col.Field, DataSet.GetItem(rowKey), text, matches, trigger);
+        // the input row (GS-119) has no item yet: the app gets a new, empty one with row key 0
+        var item = rowKey == InputRowKey ? Activator.CreateInstance<TItem>() : DataSet.GetItem(rowKey);
+        var args = new PopupRequestedArgs<TItem>(rowKey, col.Field, item, text, matches, trigger);
         await OnPopupRequested.InvokeAsync(args);
         return args.Value;
     }
@@ -497,7 +607,7 @@ public partial class QuroGrid<TItem> where TItem : class
             // 입력 중인 문자열을 우선, 해석할 수 없으면 현재 값으로 달력을 연다
             var value = DataSet.TryParseText(col.Field, text, EffectiveCulture, out var typed) && typed is not null
                 ? typed
-                : DataSet.GetValue(rowKey, col.Field);
+                : rowKey == InputRowKey ? null : DataSet.GetValue(rowKey, col.Field);
             _pickerDate = value switch
             {
                 DateOnly d => d.ToDateTime(TimeOnly.MinValue),
@@ -538,7 +648,18 @@ public partial class QuroGrid<TItem> where TItem : class
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var (rowKey, field) = _picker!.Value;
         _picker = null;
-        if (await ApplyValue(rowKey, field, value))
+        if (rowKey == InputRowKey)
+        {
+            // a pick on the input row adds a row (GS-119); the active cell follows it after the render
+            if (await AddInputRow(Column(field), value) is { } added)
+            {
+                _editing = null;
+                _endEdit = true;
+                if (added != 0)
+                    _activateRow = added;
+            }
+        }
+        else if (await ApplyValue(rowKey, field, value))
         {
             _editing = null;
             _endEdit = true;
@@ -552,7 +673,7 @@ public partial class QuroGrid<TItem> where TItem : class
     {
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var col = Column(field);
-        if (col.Type != CellType.Check || !Editable(rowKey, col))
+        if (col.Type != CellType.Check || rowKey == InputRowKey || !Editable(rowKey, col))
             return false;
 
         var ok = await ApplyValue(rowKey, col.Field, IsChecked(rowKey, col) ? col.UncheckedValue : col.CheckedValue);
@@ -565,19 +686,19 @@ public partial class QuroGrid<TItem> where TItem : class
     public async Task<bool> ClickCell(int rowKey, string field)
     {
         var col = Column(field);
-        if (col.Type != CellType.Image || DataSet.GetState(rowKey) == RowState.Deleted)
+        if (col.Type != CellType.Image || rowKey == InputRowKey || DataSet.GetState(rowKey) == RowState.Deleted)
             return false;
 
         await OnCellClick.InvokeAsync(new CellClickArgs<TItem>(rowKey, col.Field, DataSet.GetItem(rowKey), DataSet.GetValue(rowKey, col.Field)));
         return true;
     }
 
-    /// <summary>Button 셀 클릭 (클릭·Enter·Space, GS-063). 삭제 표시 행에서는 발생하지 않는다.</summary>
+    /// <summary>Button 셀 클릭 (클릭·Enter·Space, GS-063). 삭제 표시 행과 앱이 끈 행(ButtonEnabled, GS-117)에서는 발생하지 않는다.</summary>
     [JSInvokable]
     public async Task<bool> ClickButton(int rowKey, string field)
     {
         var col = Column(field);
-        if (col.Type != CellType.Button || DataSet.GetState(rowKey) == RowState.Deleted)
+        if (col.Type != CellType.Button || rowKey == InputRowKey || DataSet.GetState(rowKey) == RowState.Deleted || ButtonDisabled(rowKey, col))
             return false;
 
         await OnCellButtonClick.InvokeAsync(new CellButtonClickArgs<TItem>(rowKey, col.Field, DataSet.GetItem(rowKey)));
@@ -585,8 +706,31 @@ public partial class QuroGrid<TItem> where TItem : class
     }
 
     private bool Editable(int rowKey, QuroColumn col) =>
+        rowKey == InputRowKey ? InputRowShown && InputEditable(col) :
         !col.ReadOnly && col.Type is not (CellType.Button or CellType.Image or CellType.Label or CellType.Link) && col.Compute is null && DataSet.GetState(rowKey) != RowState.Deleted
         && !NewRowLocked(rowKey, col) && !RowLocked(rowKey);
+
+    /// <summary>
+    /// An empty cell the user must fill (GS-114, Q-22): an editable cell of a required column (<see cref="QuroColumn.Required"/> or the
+    /// data set column's Required) whose value is null or blank. Check cells always have a value. A cell mark is shown instead.
+    /// </summary>
+    internal bool RequiredEmpty(int rowKey, QuroColumn col) =>
+        col.Type != CellType.Check && Editable(rowKey, col)
+        && (col.Required || DataSet.GetColumn(col.Field).Required)
+        && IsBlank(DataSet.GetValue(rowKey, col.Field))
+        && DataSet.GetCellMark(rowKey, col.Field) is null;
+
+    private static bool IsBlank(object? value) => value is null || value is string s && string.IsNullOrWhiteSpace(s);
+
+    /// <summary>Header class of an editable column when <see cref="ShowEditMark"/> is on (GS-121). Empty otherwise.</summary>
+    internal string EditMarkClass(QuroColumn col) =>
+        ShowEditMark && !col.ReadOnly && col.Compute is null && col.Type is not (CellType.Button or CellType.Image or CellType.Label or CellType.Link)
+            ? " quro-editable"
+            : "";
+
+    /// <summary>The app's <see cref="QuroColumn.ButtonEnabled"/> function turns this Button cell off (GS-117).</summary>
+    internal bool ButtonDisabled(int rowKey, QuroColumn col) =>
+        col.Type == CellType.Button && col.ButtonEnabled is { } enabled && !enabled(DataSet.GetItem(rowKey));
 
     /// <summary>The app's <see cref="RowReadOnly"/> function locks this row (GS-099).</summary>
     internal bool RowLocked(int rowKey) => RowReadOnly is { } locked && locked(DataSet.GetItem(rowKey));
@@ -652,6 +796,8 @@ public partial class QuroGrid<TItem> where TItem : class
     [JSInvokable]
     public async Task<int> AddRow(int? afterRowKey = null)
     {
+        if (afterRowKey == InputRowKey)
+            afterRowKey = null;   // Insert on the input row adds at the end (GS-119)
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var key = await AddRowCore(after: afterRowKey, tree: TreeSiblingOf(afterRowKey));
         StateHasChanged();
@@ -761,6 +907,7 @@ public partial class QuroGrid<TItem> where TItem : class
     [JSInvokable]
     public async Task<int> DeleteRows(IReadOnlyList<int> rowKeys)
     {
+        rowKeys = rowKeys.Where(k => k != InputRowKey).ToList();   // the input row is not a row (GS-119)
         using var step = DataSet.BeginUndoStep();   // 사용자 동작 하나 = Undo 한 단계 (앱의 이벤트 처리 포함, A-33)
         var deleted = new List<int>();
         _batch++;
@@ -822,7 +969,7 @@ public partial class QuroGrid<TItem> where TItem : class
             return false;
 
         var rows = Paging ? await PagedRowsFrom(startRowKey, cells.Length) : VisibleRowKeys().ToList();
-        var firstRow = rows.IndexOf(startRowKey);
+        var firstRow = startRowKey == InputRowKey && InputRowShown ? rows.Count : rows.IndexOf(startRowKey);   // on the input row: new rows (GS-119)
         var columns = Columns;
         var firstCol = columns.ToList().IndexOf(Column(startField));
         if (firstRow < 0)
@@ -904,6 +1051,41 @@ public partial class QuroGrid<TItem> where TItem : class
 
         StateHasChanged();
         return new ImportResult(added, skipped);
+    }
+
+    /// <summary>
+    /// Ctrl+D fill down (GS-120, quro-grid.js calls it once: R3). <paramref name="rowKeys"/> are the selected rows in screen order and the
+    /// first is the source; for a single cell, the row above and the active row. Each other row gets the source's value in
+    /// <paramref name="fields"/> through the edit path: value-change events, read-only, locked and deleted cells skipped. One undo step and
+    /// one render. False when there is nothing to fill.
+    /// </summary>
+    [JSInvokable]
+    public async Task<bool> FillDown(IReadOnlyList<int> rowKeys, IReadOnlyList<string> fields)
+    {
+        var existing = DataSet.RowKeys.ToHashSet();
+        var rows = rowKeys.Where(existing.Contains).ToList();   // the input row (GS-119) is not a row yet
+        if (rows.Count < 2)
+            return false;
+
+        using var step = DataSet.BeginUndoStep();   // one user action = one undo step (A-33)
+        var source = rows[0];
+        _batch++;   // the grid renders once at the end (R4)
+        try
+        {
+            var columns = fields.Select(Column).Where(c => c.Type != CellType.Button && c.Compute is null).ToList();
+            var values = columns.Select(c => DataSet.GetValue(source, c.Field)).ToList();
+            foreach (var target in rows.Skip(1))   // row by row, like paste
+                for (var c = 0; c < columns.Count; c++)
+                    if (Editable(target, columns[c]))
+                        await ApplyValue(target, columns[c].Field, values[c]);
+        }
+        finally
+        {
+            _batch--;
+        }
+
+        StateHasChanged();
+        return true;
     }
 
     /// <summary>큰 붙여넣기 값의 최대 크기 (스트림).</summary>
@@ -1246,6 +1428,8 @@ public partial class QuroGrid<TItem> where TItem : class
             var layout = size + row is { Length: > 0 } both ? both.TrimEnd(';') : null;
             if (ShowRowState)
                 layout = layout is null ? RowStateWidth : $"{layout};{RowStateWidth}";
+            if (ShowCheckColumn)
+                layout = layout is null ? RowCheckWidth : $"{layout};{RowCheckWidth}";
             if (!ShowRowNumbers)
                 return layout;
             // one variable on the root: a longer row count changes the width without redrawing any row (R4). Rows that exist,
@@ -1264,12 +1448,108 @@ public partial class QuroGrid<TItem> where TItem : class
             : string.Join(';', new[] { Width is null ? null : $"width:{Width}", Height is null ? null : $"height:{Height}" }.Where(p => p is not null));
 
     private const string RowStateWidth = "--qg-row-state-width:24px";
+    private const string RowCheckWidth = "--qg-row-check-width:28px";
 
     /// <summary>aria-colindex of a column: the number and state columns come first when shown (GS-100, GS-106).</summary>
-    internal int ColIndex(int index) => index + 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0);
+    internal int ColIndex(int index) => index + 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0) + (ShowCheckColumn ? 1 : 0);
 
     /// <summary>aria-colindex of the state column: after the number column (GS-106).</summary>
     internal int RowStateColIndex => ShowRowNumbers ? 2 : 1;
+
+    // ── Row checks (GS-116): screen state, keyed by row key. Cleared when the data set is loaded again ──
+
+    private readonly HashSet<int> _checked = [];
+    private int _checkedGeneration;
+
+    /// <summary>The checked rows in screen order (GS-116); deleted and removed rows are left out.</summary>
+    public IReadOnlyList<int> GetCheckedRowKeys()
+    {
+        PurgeChecks();
+        return (Paging ? DataSet.RowKeys : OrderedRowKeys()).Where(_checked.Contains).ToList();
+    }
+
+    /// <summary>Whether a row is checked (GS-116). Deleted rows never are.</summary>
+    internal bool IsRowChecked(int rowKey)
+    {
+        ClearChecksAfterLoad();   // per drawn row: no pass over all rows (R4)
+        return _checked.Contains(rowKey) && DataSet.GetState(rowKey) != RowState.Deleted;
+    }
+
+    private void ClearChecksAfterLoad()
+    {
+        if (_checkedGeneration == DataSet.Generation)
+            return;
+        _checkedGeneration = DataSet.Generation;
+        _checked.Clear();
+    }
+
+    private void PurgeChecks()
+    {
+        ClearChecksAfterLoad();
+        if (_checked.Count == 0)
+            return;
+        var existing = DataSet.RowKeys.ToHashSet();
+        _checked.RemoveWhere(k => !existing.Contains(k) || DataSet.GetState(k) == RowState.Deleted);
+    }
+
+    /// <summary>Flips a row's check (click, Ctrl+Space; one call). Returns the new state; false for a deleted or unknown row.</summary>
+    [JSInvokable]
+    public async Task<bool> ToggleRowCheck(int rowKey)
+    {
+        PurgeChecks();
+        if (!ShowCheckColumn || !DataSet.RowKeys.Contains(rowKey) || DataSet.GetState(rowKey) == RowState.Deleted)
+            return false;
+        var now = _checked.Add(rowKey) || !_checked.Remove(rowKey);
+        await OnCheckedChanged.InvokeAsync(new CheckedChangedArgs(GetCheckedRowKeys()));
+        StateHasChanged();
+        return now;
+    }
+
+    /// <summary>The header box (one call): checks every visible row, or clears them when they all are.</summary>
+    [JSInvokable]
+    public async Task ToggleAllChecks()
+    {
+        if (!ShowCheckColumn)
+            return;
+        var rows = CheckableRows();
+        if (rows.Count > 0 && rows.All(IsRowChecked))
+            _checked.ExceptWith(rows);
+        else
+            _checked.UnionWith(rows);
+        await OnCheckedChanged.InvokeAsync(new CheckedChangedArgs(GetCheckedRowKeys()));
+        StateHasChanged();
+    }
+
+    /// <summary>Rows the header box acts on: shown and not deleted (the loaded rows when paged, Q-12).</summary>
+    private List<int> CheckableRows() =>
+        (Paging ? DataSet.RowKeys : VisibleRowKeys()).Where(k => DataSet.GetState(k) != RowState.Deleted).ToList();
+
+    /// <summary>aria-checked of the header box: true, false or mixed.</summary>
+    internal string HeaderCheckState()
+    {
+        PurgeChecks();   // once per grid render: deleted rows lose their check, also when Undo brings them back
+        var rows = CheckableRows();
+        var count = rows.Count(IsRowChecked);
+        return count == 0 ? "false" : count == rows.Count ? "true" : "mixed";
+    }
+
+    /// <summary>aria-colindex of the check column: after the number and state columns (GS-116).</summary>
+    internal int CheckColIndex => 1 + (ShowRowNumbers ? 1 : 0) + (ShowRowState ? 1 : 0);
+
+    /// <summary>The app's badge for a row (GS-115), or null. Only asked when the state column shows.</summary>
+    internal RowBadge? BadgeOf(int rowKey) =>
+        ShowRowState && RowBadge is { } badge ? badge(DataSet.GetItem(rowKey)) : null;
+
+    /// <summary>What the state cell shows (GS-106, GS-115): a row mark, else a badge, else the edit state. Attribute values and text.</summary>
+    internal (string? Mark, string? Badge, string? State, string? Text) RowStateCell(int rowKey, RowBadge? badge)
+    {
+        if (DataSet.GetRowMark(rowKey) is { } mark)
+            return (mark.Level == CellMarkLevel.Error ? "error" : "warning", null, null, Text(mark.MessageKey));
+        if (badge is not null)
+            return (null, badge.Level.ToString().ToLowerInvariant(), null, Text(badge.TooltipKey));
+        var state = DataSet.GetState(rowKey);
+        return (null, null, RowStateName(state), RowStateText(state));
+    }
 
     /// <summary>The state cell's data-state, which picks the symbol in CSS. Null for an unchanged row (GS-106).</summary>
     internal string? RowStateName(RowState state) => state switch
@@ -1289,14 +1569,17 @@ public partial class QuroGrid<TItem> where TItem : class
         _ => null,
     };
 
-    /// <summary>left of a frozen cell: frozen columns start after the number and state columns (GS-100, GS-106).</summary>
-    private string FrozenLeft(int left) => (ShowRowNumbers, ShowRowState) switch
+    /// <summary>left of a frozen cell: frozen columns start after the number, state and check columns (GS-100, GS-106, GS-116).</summary>
+    private string FrozenLeft(int left)
     {
-        (true, true) => $"left:calc(var(--qg-row-number-width) + var(--qg-row-state-width) + {left}px)",
-        (true, false) => $"left:calc(var(--qg-row-number-width) + {left}px)",
-        (false, true) => $"left:calc(var(--qg-row-state-width) + {left}px)",
-        _ => $"left:{left}px",
-    };
+        var gutters = new[]
+        {
+            ShowRowNumbers ? "var(--qg-row-number-width)" : null,
+            ShowRowState ? "var(--qg-row-state-width)" : null,
+            ShowCheckColumn ? "var(--qg-row-check-width)" : null,
+        }.OfType<string>().ToList();
+        return gutters.Count == 0 ? $"left:{left}px" : $"left:calc({string.Join(" + ", gutters)} + {left}px)";
+    }
 
     // ── 컬럼 리사이즈 (GS-053, Addendum A-23): 드래그는 JS가, 끝날 때 1회 호출 (R1) ──
 
@@ -2042,7 +2325,7 @@ public partial class QuroGrid<TItem> where TItem : class
 
     /// <summary>본문 행 수 (aria-rowcount, GS-066). 페이징 중에는 그려지지 않은 행도 센다: 추가 행 + 서버 전체 건수</summary>
     private int BodyRowCount(List<BodyItem>? body) =>
-        Paging ? InsertedRowKeys().Count + (_total ?? 0) : body!.Count;   // 그룹 머리 행·소계 행도 행이다
+        Paging ? InsertedRowKeys().Count + (_total ?? 0) : body!.Count + (InputRowShown ? 1 : 0);   // 그룹 머리 행·소계 행도 행이다. The input row too (GS-119)
 
     /// <summary>메모리 모드의 화면 데이터 행 (화면 순서). 그룹핑 중이면 그룹 순서이고 접힌 그룹의 행은 빠진다</summary>
     private IEnumerable<int> VisibleRowKeys() =>
@@ -2090,7 +2373,7 @@ public partial class QuroGrid<TItem> where TItem : class
     internal bool IsPickerOpen(int rowKey) => _picker?.RowKey == rowKey;
 
     internal int PickerIndex(QuroColumn col) =>
-        _picker is { } p && OptionsOf(col, p.RowKey) is { } options
+        _picker is { } p && p.RowKey != InputRowKey && OptionsOf(col, p.RowKey) is { } options
             ? options.ToList().FindIndex(o => Equals(o.Value, DataSet.GetValue(p.RowKey, col.Field)))
             : -1;
 

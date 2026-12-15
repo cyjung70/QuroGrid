@@ -1,0 +1,112 @@
+@inherits GridTestContext
+
+@code {
+    // GS-115: row badges and row marks in the row state column (A-83, QuroERP request G3). The app's RowBadge function gives a badge
+    // per row (level and tooltip key) that replaces the edit state symbol; a row mark (DataSet.SetRowMark) wins over both. The icon and
+    // color come from CSS by level; the tooltip and accessible name from the app's localizer. Shown only with ShowRowState.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Status { get; set; }
+    }
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Status = "ok" }, new Line { Id = 2, Status = "hold" }, new Line { Id = 3 }]);
+        return ds;
+    }
+
+    private int _calls;
+
+    private RowBadge? Badge(object item)
+    {
+        _calls++;
+        return ((Line)item).Status switch
+        {
+            "ok" => new RowBadge(RowBadgeLevel.Success, "review.ok"),
+            "hold" => new RowBadge(RowBadgeLevel.Warning, "review.hold"),
+            _ => null,
+        };
+    }
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, bool state = true, bool badges = true) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" ShowRowState="state" RowBadge="@(badges ? Badge : null)">
+                                   <QuroColumn Field="Status" HeaderKey="line.status" />
+                               </QuroGrid>);
+
+    private static AngleSharp.Dom.IElement StateOf(IRenderedComponent<QuroGrid<Line>> cut, int rowKey) =>
+        cut.Find($"[role=row][data-row='{rowKey}'] .quro-row-state");
+
+    [Fact]
+    public void GS_115_Badge_ReplacesState()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var (ok, hold, none) = (ds.RowKeys[0], ds.RowKeys[1], ds.RowKeys[2]);
+        cut.InvokeAsync(() => cut.Instance.CommitEdit(none, "Status", "new"));   // edited row without a badge keeps its symbol
+
+        Assert.Equal("success", StateOf(cut, ok).GetAttribute("data-badge"));
+        Assert.Null(StateOf(cut, ok).GetAttribute("data-state"));
+        Assert.Equal("review.ok", StateOf(cut, ok).GetAttribute("title"));
+        Assert.Equal("review.ok", StateOf(cut, ok).GetAttribute("aria-label"));
+        Assert.Equal("warning", StateOf(cut, hold).GetAttribute("data-badge"));
+        Assert.Null(StateOf(cut, none).GetAttribute("data-badge"));
+        Assert.Equal("updated", StateOf(cut, none).GetAttribute("data-state"));
+    }
+
+    [Fact]
+    public void GS_115_RowMark_WinsOverBadge()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var ok = ds.RowKeys[0];
+
+        ds.SetRowMark(ok, new CellMark(CellMarkLevel.Error, "review.blocked"));
+        cut.InvokeAsync(cut.Instance.Refresh);
+
+        var cell = StateOf(cut, ok);
+        Assert.Equal("error", cell.GetAttribute("data-mark"));
+        Assert.Null(cell.GetAttribute("data-badge"));
+        Assert.Equal("review.blocked", cell.GetAttribute("title"));
+        Assert.Equal("review.blocked", cell.GetAttribute("aria-label"));
+
+        ds.SetRowMark(ok, null);
+        cut.InvokeAsync(cut.Instance.Refresh);
+        Assert.Equal("success", StateOf(cut, ok).GetAttribute("data-badge"));
+    }
+
+    [Fact]
+    public void GS_115_StateOff_NothingShown()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, state: false);
+
+        Assert.Empty(cut.FindAll(".quro-row-state"));
+        Assert.Equal(0, _calls);   // not asked when it can't show
+    }
+
+    [Fact]
+    public void GS_115_BadgeChange_Redraws()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds);
+        var none = ds.RowKeys[2];
+
+        cut.InvokeAsync(() => cut.Instance.CommitEdit(none, "Status", "hold"));
+
+        Assert.Equal("warning", StateOf(cut, none).GetAttribute("data-badge"));
+    }
+
+    [Fact]
+    public void GS_115_Css_HasLevels()
+    {
+        var css = File.ReadAllText(Path.Combine(GS_080_ThemeTokenTests.Root(), "src", "Quro.Grid", "wwwroot", "quro-grid.css"));
+
+        foreach (var level in new[] { "info", "success", "warning", "error" })
+            Assert.Contains($".quro-row-state[data-badge={level}]", css);
+        Assert.Contains(".quro-row-state[data-mark=warning]", css);
+        Assert.Contains(".quro-row-state[data-mark=error]", css);
+    }
+}

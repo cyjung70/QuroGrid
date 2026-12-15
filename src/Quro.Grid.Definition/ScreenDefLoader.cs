@@ -153,8 +153,16 @@ internal sealed class ScreenBuilder(string file, List<DefinitionError> errors) :
             foreach (var r in ro)
                 readOnly.Add(new ReadOnlyRule(Cell(r, "perm") ?? "", Ids(Cell(r, "fields")), At(r.Line)));
 
-        return new FormDef(Int(f, "cols") ?? 1, fields, readOnly);
+        var cols = Int(f, "cols") ?? 1;
+        var perSpan = FormCols.Contains(cols) ? 12 / cols : 0;   // other cols are V-03 (StructureChecks)
+        return new FormDef(cols, fields.Select(d => d with { GridSpan = d.Span * perSpan }).ToList(), readOnly)
+        {
+            ColsLine = f.TryGetValue("cols", out var c) ? c.Line : 0,
+        };
     }
+
+    /// <summary>Allowed form.cols (GS-D23): the divisors of 12, so every span maps to whole columns of a 12-column grid.</summary>
+    internal static readonly int[] FormCols = [1, 2, 3, 4, 6, 12];
 
     private List<GridDef> BuildGrids(ToonEntry entry)
     {

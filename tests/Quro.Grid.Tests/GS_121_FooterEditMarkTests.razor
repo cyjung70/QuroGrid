@@ -1,0 +1,79 @@
+@inherits GridTestContext
+
+@code {
+    // GS-121: totals row, edit mark and column lines (A-90, QuroERP request G10). The footer stays at the bottom of a grid that scrolls,
+    // like the header at the top (checked in the browser). ShowEditMark puts a pencil (CSS) on the headers of editable columns, and
+    // ColumnLines (default on) can turn the lines between body columns off.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Code { get; set; }
+        public string? Name { get; set; }
+        public decimal Qty { get; set; }
+    }
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Code = "A", Name = "Apple", Qty = 2 }]);
+        return ds;
+    }
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(bool mark = false, bool? lines = null) =>
+        lines is { } on
+            ? Render<QuroGrid<Line>>(@<QuroGrid DataSet="Lines()" ShowEditMark="mark" ColumnLines="on" ShowFooter="true">@Columns</QuroGrid>)
+            : Render<QuroGrid<Line>>(@<QuroGrid DataSet="Lines()" ShowEditMark="mark" ShowFooter="true">@Columns</QuroGrid>);
+
+    private static readonly RenderFragment Columns =
+        @<text>
+            <QuroColumn Field="Id" HeaderKey="line.id" ReadOnly="true" />
+            <QuroColumn Field="Code" HeaderKey="line.code" NewRowOnly="true" />
+            <QuroColumn Field="Name" HeaderKey="line.name" />
+            <QuroColumn Field="Qty" HeaderKey="line.qty" Type="CellType.Number" Aggregate="Aggregate.Sum" />
+            <QuroColumn Field="Total" HeaderKey="line.total" Compute="@(i => ((Line)i).Qty * 2)" />
+            <QuroColumn Field="Open" HeaderKey="line.open" Type="CellType.Button" TextKey="line.open" />
+        </text>;
+
+    private static bool Editable(IRenderedComponent<QuroGrid<Line>> cut, string field) =>
+        cut.Find($".quro-head [role=columnheader][data-field={field}]").ClassList.Contains("quro-editable");
+
+    [Fact]
+    public void GS_121_EditMark_DefaultOff()
+    {
+        var cut = RenderGrid();
+
+        Assert.Empty(cut.FindAll(".quro-editable"));
+    }
+
+    [Fact]
+    public void GS_121_EditMark_EditableColumnsOnly()
+    {
+        var cut = RenderGrid(mark: true);
+
+        Assert.False(Editable(cut, "Id"));      // read-only
+        Assert.True(Editable(cut, "Code"));     // editable on new rows
+        Assert.True(Editable(cut, "Name"));
+        Assert.True(Editable(cut, "Qty"));
+        Assert.False(Editable(cut, "Total"));   // Compute
+        Assert.False(Editable(cut, "Open"));    // Button
+    }
+
+    [Fact]
+    public void GS_121_ColumnLines_DefaultOn()
+    {
+        Assert.Null(RenderGrid().Find("[role=grid]").GetAttribute("data-column-lines"));
+        Assert.Null(RenderGrid(lines: true).Find("[role=grid]").GetAttribute("data-column-lines"));
+        Assert.Equal("off", RenderGrid(lines: false).Find("[role=grid]").GetAttribute("data-column-lines"));
+    }
+
+    [Fact]
+    public void GS_121_Css_StickyFooter_EditMark_Lines()
+    {
+        var css = File.ReadAllText(Path.Combine(GS_080_ThemeTokenTests.Root(), "src", "Quro.Grid", "wwwroot", "quro-grid.css"));
+
+        Assert.Matches(@"\.quro-foot\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0", css);
+        Assert.Contains(".quro-editable", css);
+        Assert.Contains("[data-column-lines=off]", css);
+    }
+}

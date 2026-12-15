@@ -38,8 +38,13 @@ internal sealed partial class StructureChecks(string file, List<DefinitionError>
             CheckLockWhen(lockWhen, def.LineOf("lockWhen"), fieldById);
         CheckUniqueIds(def);
         if (def.Form is { } form)
-            foreach (var f in form.Fields)
-                CheckField(f, form.Cols);
+        {
+            if (!ScreenBuilder.FormCols.Contains(form.Cols))
+                Error("V-03", form.ColsLine, $"cols {form.Cols} must be 1, 2, 3, 4, 6 or 12");
+            else
+                foreach (var f in form.Fields)
+                    CheckField(f, form.Cols);
+        }
         foreach (var grid in def.Grids)
             CheckGrid(grid, fieldById);
     }

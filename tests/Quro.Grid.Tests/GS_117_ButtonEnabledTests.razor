@@ -1,0 +1,90 @@
+@inherits GridTestContext
+
+@code {
+    // GS-117: QuroColumn.ButtonEnabled (A-85, QuroERP request G5) — the app's function decides per row whether a Button cell works.
+    // A disabled cell is aria-disabled and dimmed, and a click, Enter or Space raises no OnCellButtonClick. Focus and copy stay.
+
+    public sealed class Line
+    {
+        public int Id { get; set; }
+        public string? Status { get; set; }
+    }
+
+    private static QuroDataSet<Line> Lines()
+    {
+        var ds = new QuroDataSet<Line>();
+        ds.Load([new Line { Id = 1, Status = "Open" }, new Line { Id = 2, Status = "Closed" }]);
+        return ds;
+    }
+
+    private int _clicks;
+
+    private IRenderedComponent<QuroGrid<Line>> RenderGrid(QuroDataSet<Line> ds, Func<object, bool>? enabled) =>
+        Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds" OnCellButtonClick="(CellButtonClickArgs<Line> _) => _clicks++">
+                                   <QuroColumn Field="Status" HeaderKey="line.status" />
+                                   <QuroColumn Field="Approve" HeaderKey="line.approve" Type="CellType.Button" TextKey="line.approve"
+                                               ButtonEnabled="enabled" />
+                               </QuroGrid>);
+
+    private static bool IsOpen(object item) => ((Line)item).Status == "Open";
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<QuroGrid<Line>> cut, int rowKey) =>
+        cut.Find($"[role=row][data-row='{rowKey}'] [data-field=Approve]");
+
+    [Fact]
+    public void GS_117_Disabled_AriaDisabled()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, IsOpen);
+
+        Assert.Null(Button(cut, ds.RowKeys[0]).GetAttribute("aria-disabled"));
+        Assert.DoesNotContain("quro-button-disabled", Button(cut, ds.RowKeys[0]).ClassName);
+        Assert.Equal("true", Button(cut, ds.RowKeys[1]).GetAttribute("aria-disabled"));
+        Assert.Contains("quro-button-disabled", Button(cut, ds.RowKeys[1]).ClassName);
+        Assert.Equal("true", Button(cut, ds.RowKeys[1]).QuerySelector(".quro-button")!.GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
+    public void GS_117_NoFunction_AllEnabled()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, null);
+
+        Assert.Empty(cut.FindAll("[aria-disabled]"));
+    }
+
+    [Fact]
+    public async Task GS_117_DisabledClick_NoEvent()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, IsOpen);
+
+        Assert.False(await cut.InvokeAsync(() => cut.Instance.ClickButton(ds.RowKeys[1], "Approve")));
+        Assert.Equal(0, _clicks);
+        Assert.True(await cut.InvokeAsync(() => cut.Instance.ClickButton(ds.RowKeys[0], "Approve")));
+        Assert.Equal(1, _clicks);
+    }
+
+    [Fact]
+    public void GS_117_ValueChange_Recomputed()
+    {
+        var ds = Lines();
+        var cut = RenderGrid(ds, IsOpen);
+
+        cut.InvokeAsync(() => ds.SetValue(ds.RowKeys[1], "Status", "Open"));
+        cut.Render();
+
+        Assert.Null(Button(cut, ds.RowKeys[1]).GetAttribute("aria-disabled"));
+    }
+
+    [Fact]
+    public void GS_117_NotButtonColumn_Throws()
+    {
+        var ds = Lines();
+        var ex = Assert.Throws<ArgumentException>(() =>
+            Render<QuroGrid<Line>>(@<QuroGrid DataSet="ds">
+                                       <QuroColumn Field="Status" HeaderKey="line.status" ButtonEnabled="IsOpen" />
+                                   </QuroGrid>));
+        Assert.Contains("ButtonEnabled", ex.Message);
+    }
+}

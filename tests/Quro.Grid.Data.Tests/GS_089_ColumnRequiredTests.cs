@@ -67,13 +67,14 @@ public class GS_089_ColumnRequiredTests
         Assert.True(ds.Validate().IsValid);
     }
 
+    /// <summary>A-86 (GS-118) replaced A-63's "MaxLength is not checked": a longer value is now a Validate error.</summary>
     [Fact]
-    public void GS_089_MaxLength_NotChecked()
+    public void GS_089_MaxLength_CheckedSinceA86()
     {
         var ds = OneCustomer();
 
         ds.SetValue(ds.RowKeys[0], "Zip", "12345");
 
-        Assert.True(ds.Validate().IsValid);
+        Assert.Equal(ValidationKeys.MaxLength, Assert.Single(ds.Validate().Errors).MessageKey);
     }
 }

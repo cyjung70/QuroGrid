@@ -573,3 +573,21 @@ GS-112 — **완료** (2026-11-07 스테이블영 결정).
 | GS-113 | Link 셀 | Given `Type="CellType.Link"`와 `Href` 템플릿(예: `/invoices/{InvoiceNo}`)이 있는 텍스트 열에서 / When 사용자가 셀의 링크를 누르거나 셀에서 Enter를 누르면 / Then 템플릿의 `{필드}`를 행 값(URL 인코딩)으로 채운 주소로 이동한다(Enter는 다음 셀로 가지 않음, 글자 밖 빈 곳 클릭은 포커스만). 미저장 변경이 있으면 기존 이탈 확인(A-20, `OnLeaving`)을 거친다. 셀은 `<a href>`로 그려 서버 호출 없이 이동하고, Ctrl·가운데 클릭은 새 탭. 편집·붙여넣기 없음(`PasteKeys.ReadOnly`, `aria-readonly`), 복사는 표시 글자. 자리 값이 비었거나 삭제 표시 행이면 링크 없이 글자만. 없는 필드를 가리키는 템플릿은 `ArgumentException` | bUnit · Playwright | A-81, QuroERP 요청 (mm.ap-payment.entry), A-20, A-56 |
 
 GS-113 — **완료** (2026-12-04 스테이블영 결정 1~7 권장안, QuroERP 요청). 샘플: `/links`.
+
+### 6-22 QuroERP 1.1 요청 G1·G3~G10
+
+출처: QuroERP `qurogrid-integration.md` 11장 (2026-12-15 수신). G2는 다음 버전. 2026-12-15 스테이블영 결정 1~12 권장안으로 Addendum A-82~A-90에 확정.
+현재 코드와 비교: G9의 아래로 이동(`EnterDirection.Down`, O-05)·글자 입력 즉시 편집, G10의 `Aggregate.Sum`·`Count`·합계 행(A-76)·열 세로선은 **이미 있다**. 나머지는 새 공개 API(Critical).
+
+| ID | 요청 | 시나리오 | 기대 결과 | 계층 | 근거 |
+|---|---|---|---|---|---|
+| GS-114 | G1 | 그리드 필수 빈 칸 | Given 필수 열(`QuroColumn.Required` 또는 DataSet 열 메타 `Required`)의 편집 가능한 셀(읽기 전용·`NewRowOnly`의 저장된 행·`RowReadOnly`·삭제 표시 행 제외)이 비었을 때(null·빈 글자) / When 그리면 / Then 셀에 `quro-required` 클래스와 `--quro-required-bg` 바탕(QuroUI와 같은 기본값, 빨간 별 없음). 값을 넣으면 그 행만 다시 그려 빠짐. `Check`·`Button`·`Image`·`Link`·`Label`·`Compute` 열은 없음. `CellMark`·`CellStyle` 색이 필수 색보다 우선 | bUnit · Playwright | Q-22(A-50), A-63 |
+| GS-115 | G3 | 행 배지·행 표시 | Given 행 상태 열(A-74)에서 / When 앱이 `RowBadge`(행 → `RowBadge(Level, TooltipKey)` 또는 null)를 주면 / Then 편집 상태 기호 대신 배지(수준별 아이콘·색은 CSS, 툴팁·접근성 이름은 리소스 키)를 그린다. `DataSet.SetRowMark(rowKey, CellMark?)`는 같은 칸에 경고 아이콘과 툴팁(우선순위 표시 > 배지 > 편집 상태). 표시는 Undo 이력에 없고 `Load`에서 지워짐(A-39와 같음). 바뀐 행만 다시 그림 | xUnit · bUnit | A-74, A-39 |
+| GS-116 | G4 | 행 상태를 바꾸지 않는 체크 열 | Given `ShowCheckColumn`을 켰을 때 / When 행을 체크하면 / Then 행 상태·`HasChanges`·Undo가 바뀌지 않고 `GetCheckedRowKeys()`가 화면 순서로 돌려준다. 제목 칸은 보이는 행 전체 체크·해제(페이징 중 적재된 행만, Q-12), 일부면 `aria-checked=mixed`. 왼쪽 고정, 행 번호·행 상태 다음. 클릭·Ctrl+Space로 토글(서버 1회, 칸은 포커스를 받지 않음 — A-84), 복사·붙여넣기·내보내기 제외. `Load`·`Clear`에서 비우고 삭제·제거된 행은 빠짐. `OnCheckedChanged` | bUnit · Playwright | Q-12(A-50) |
+| GS-117 | G5 | 행별 버튼 활성 | Given `QuroColumn.ButtonEnabled(item)`이 거짓인 행에서 / When 버튼 셀을 누르거나 Enter·Space를 치면 / Then 셀은 `aria-disabled="true"`·흐린 표시이고 `OnCellButtonClick`이 없다. 포커스·복사는 그대로. 행 값이 바뀌어 다시 그려질 때 다시 계산. Button 열이 아니면 `ArgumentException` | bUnit · Playwright | A-56, A-70 |
+| GS-118 | G6 | 길이·자릿수 초과 표시, 검증 자동 표시 | Given 열 메타 `MaxLength`·`Scale`이 있을 때 / When 편집·붙여넣기·가져오기로 넘는 값을 넣으면 / Then 값을 그대로 두고 그 셀에 Error 표시(키 `quro.validation.maxLength`·`quro.validation.scale`). `Validate()`도 이 둘을 오류로 돌려준다(A-63 변경). 옵션 `DataSet.AutoMarkErrors`(기본 끔)를 켜면 `Validate()`가 오류 셀에 Error 표시를 달고, 자기가 단 표시는 고쳐진 셀에서 뗀다(앱이 단 표시는 건드리지 않음). 표시된 셀을 고치면 그 셀만 다시 검사 | xUnit · bUnit · Playwright | A-45, A-52, A-63, Q-07(A-50) |
+| GS-119 | G8 | 입력 줄 | Given `NewRowPlaceholderKey`를 줬을 때 / When 그리면 / Then 마지막 행 아래에 DataSet에 없는 입력 줄(첫 편집 가능 칸에 안내 문구, 행 번호·상태 빈칸)을 그린다. 저장·합계·`Validate`·`HasChanges`·복사·내보내기에 들지 않음. 입력 줄의 칸에서 값을 확정하면 `AddRow`와 같은 흐름(`OnRowAdding`·`OnRowAdded`)으로 실제 행을 만들고 값을 넣은 뒤 새 입력 줄을 그린다. 빈 값·Esc는 아무것도 만들지 않음. 입력 줄에서 붙여넣기는 행 추가(R3 1회). 마지막 행에서 아래·Enter(아래 모드)는 입력 줄로. 페이징·트리·그룹 중에는 없음 | bUnit · Playwright | A-15, A-24 |
+| GS-120 | G9 | 엑셀식 키 | Given `EnterDirection="Down"`일 때 / When Shift+Enter를 치면 / Then 값을 확정하고 위 칸으로(오른쪽 모드는 앞 칸). Ctrl+D: 한 칸이면 위 행 같은 열 값, 범위면 범위 첫 행 값으로 아래를 채운다. 서버 1회(R3)·Undo 한 단계, 읽기 전용 칸 건너뜀, 셀 이벤트는 붙여넣기와 같음, 첫 행이면 무동작, 브라우저 기본 동작(북마크) 막음 | Playwright | O-05, A-26, A-39 |
+| GS-121 | G10 | 합계 줄 고정·편집 표시·세로선 | Given 합계 행이 있을 때 / When 본문을 스크롤하면 / Then 합계 행은 그리드 아래에 붙어 있다(제목 행처럼). `ShowEditMark`를 켜면 편집 가능한 열(읽기 전용·`Compute`·`Button`·`Link`·`Label` 제외, `NewRowOnly` 포함) 제목에 ✎(CSS `::after`, 클래스 `quro-editable`). `ColumnLines`(기본 켬 = 지금 모습)를 끄면 본문 열 사이 세로선 없음 | bUnit · Playwright | A-76, A-80 |
+
+GS-114~GS-121 — **완료** (2026-12-15 스테이블영 결정 1~12 권장안, QuroERP 요청). 샘플: `/review`(GS-114~GS-118·GS-121), `/entry`(GS-119·GS-120)·`/po-lines?enter=down`(GS-120). TOON 폼 12칸(G7)은 `GS-D.md`의 GS-D23. GS-116은 결정 4와 다르게 체크 칸이 포커스를 받지 않고 Ctrl+Space로 토글한다(A-84).

@@ -107,6 +107,26 @@ public enum PopupTrigger
 /// <summary>Combo 셀 목록 항목 (공통코드). <see cref="Text"/>는 화면 표시용 데이터(코드 명칭)다.</summary>
 public sealed record ComboOption(object? Value, string Text);
 
+/// <summary>Level of a row badge (A-83). The icon and color come from CSS.</summary>
+public enum RowBadgeLevel
+{
+    /// <summary>Information (an "i").</summary>
+    Info,
+    /// <summary>Done or approved (a check).</summary>
+    Success,
+    /// <summary>Needs attention (an exclamation mark).</summary>
+    Warning,
+    /// <summary>Blocked or failed (a cross).</summary>
+    Error,
+}
+
+/// <summary>
+/// A badge the app gives a row (A-83, <see cref="QuroGrid{TItem}.RowBadge"/>), shown in the row state column in place of the edit state.
+/// </summary>
+/// <param name="Level">Picks the icon and color.</param>
+/// <param name="TooltipKey">Resource key of the tooltip and accessible name.</param>
+public sealed record RowBadge(RowBadgeLevel Level, string TooltipKey);
+
 /// <summary>Enter 확정 후 이동 방향 (O-05 결정: 기본 오른쪽).</summary>
 public enum EnterDirection
 {
